@@ -15,7 +15,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class Sfx { PLACE, FLIP, DEAL, SHUFFLE, INVALID, HINT, RUN, WIN, UNDO, CLICK, PICKUP }
+enum class Sfx { PLACE, FLIP, DEAL, SHUFFLE, INVALID, HINT, RUN, WIN, UNDO, CLICK, PICKUP, CHIME }
 
 /**
  * All effects are synthesized at first launch into small WAV files in the cache dir and then played
@@ -33,7 +33,7 @@ class SoundManager(context: Context) {
     private val lastPlayed = HashMap<Sfx, Long>()
 
     init {
-        val dir = File(context.cacheDir, "sfx-v3").apply { mkdirs() }
+        val dir = File(context.cacheDir, "sfx-v4").apply { mkdirs() }
         Thread {
             for (s in Sfx.entries) {
                 val f = File(dir, s.name.lowercase() + ".wav")
@@ -74,6 +74,7 @@ class SoundManager(context: Context) {
         Sfx.HINT -> bells(listOf(1318.5 to 0.0, 1760.0 to 0.09), 0.55, 0.35)
         Sfx.RUN -> bells(listOf(523.25 to 0.0, 659.25 to 0.07, 783.99 to 0.14, 1046.5 to 0.21, 1318.5 to 0.28), 1.1, 0.32)
         Sfx.WIN -> fanfare()
+        Sfx.CHIME -> bells(listOf(1567.98 to 0.0, 2093.0 to 0.05), 0.45, 0.25)
     }
 
     /** Soft card-on-felt landing: low thump plus a short paper tick. */

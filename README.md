@@ -1,13 +1,19 @@
-# Spider Solitaire
+# Solitaire Suite
 
-Landscape Spider Solitaire for Android (`com.slimenull.solitaire`), written in Kotlin with no third-party dependencies.
+Landscape solitaire collection for Android (`com.slimenull.solitaire`), written in Kotlin with no third-party dependencies.
 
-- Difficulty: Easy (1 suit), Medium (2 suits), Hard (4 suits)
-- Hints with a highlighted source/destination and a ghost preview, unlimited undo, tap-to-move and drag-and-drop
-- Animated deal, flips, completed-run flights with sparkles, bouncing-card win celebration
-- Procedurally synthesized sound effects, haptics
-- Timer pauses whenever the app is in the background, loses focus, or a menu is open
-- Per-difficulty statistics, game auto-save/restore, themes and card backs, English and Chinese UI
+Games:
+
+- **Klondike** — Draw 1 / Draw 3, unlimited passes, standard scoring with time bonus, Auto Complete
+- **Spider** — 1 / 2 / 4 suits, stock in the bottom-right, completed runs in the bottom-left
+- **FreeCell** — numbered deals (classic deal generator), supermoves, automatic safe foundation moves, Auto Complete
+- **Pyramid** — pairs to 13, kings with one tap, three passes through the stock
+- **TriPeaks** — one-tap play with K/A wrap, chain scoring, peak bonuses
+
+Shared features: tap to select (the movable run is highlighted) then tap the destination, double tap to auto-move,
+drag and drop, unlimited undo, hints with ghost previews, "no more moves" detection, animated deals, flips and
+celebrations, synthesized sound effects, haptics, per-game saved games, per-game/per-mode statistics, themes and
+card backs, English and Chinese UI. The timer pauses whenever the app is in the background, loses focus, or a menu is open.
 
 ## Build
 
@@ -17,4 +23,5 @@ Landscape Spider Solitaire for Android (`com.slimenull.solitaire`), written in K
 
 The signing keystore is committed in `keystore/` (alias `solitaire`, store and key password `solitaire`).
 
-Debug builds accept `--ez nearWin true` on launch to jump to a one-move-from-winning position.
+Debug builds accept `--ez nearWin true` (Spider one move from winning) or `--ez klondikeAuto true`
+(Klondike ready for Auto Complete) on launch.

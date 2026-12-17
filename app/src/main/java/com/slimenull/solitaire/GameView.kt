@@ -19,11 +19,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import com.slimenull.solitaire.game.CARD_COUNT
+import com.slimenull.solitaire.game.CardGame
 import com.slimenull.solitaire.game.Hint
 import com.slimenull.solitaire.game.MoveResult
-import com.slimenull.solitaire.game.PILE_COUNT
-import com.slimenull.solitaire.game.SpiderGame
+import com.slimenull.solitaire.game.PileKind
+import com.slimenull.solitaire.game.PyramidGame
+import com.slimenull.solitaire.game.TriPeaksGame
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -39,6 +40,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
 
     interface Listener {
         fun onMenuPressed()
+        fun onHomePressed()
         fun onFirstMove()
         fun onGameChanged()
         fun onGameWon()
@@ -48,9 +50,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     }
 
     var listener: Listener? = null
-    var game: SpiderGame? = null
+    var game: CardGame? = null
         private set
-    var tapToMove = true
+    var title = ""
     var vibrate = true
     var showHud = true
         set(v) { field = v; invalidate() }
@@ -60,35 +62,31 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         set(v) { field = v; if (cw > 0) renderer.resize(cw.toInt(), ch.toInt(), v); invalidate() }
 
     private val renderer = CardRenderer()
-    private val sprites = Array(CARD_COUNT) { Sprite(it) }
+    private var sprites: Array<Sprite> = emptyArray()
     private val dp = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    // ---- layout metrics ----
+    // ---- layout ----
     private val safe = Rect()
+    private var layout: Layout? = null
     private var cw = 0f
     private var ch = 0f
-    private var gap = 0f
-    private val pileX = FloatArray(PILE_COUNT)
-    private var pilesTop = 0f
-    private var bottomLimit = 0f
-    private var leftX = 0f
-    private var rightX = 0f
-    private var stockY = 0f
-    private var foundationY = 0f
-    private var foundationStep = 0f
-    private val pileDown = FloatArray(PILE_COUNT)
-    private val pileUp = FloatArray(PILE_COUNT)
-    private val hudRect = RectF()
+    private val area = RectF()
+    private var barHeight = 0f
+    private var cardPile = IntArray(0)
+    private var cardIndex = IntArray(0)
 
-    private class Button(val id: Int, val label: String) {
+    private class Button(val label: String, val icon: Int) {
         val rect = RectF()
         var enabled = true
+        var visible = true
     }
-    private val btnMenu = Button(0, context.getString(R.string.menu))
-    private val btnHint = Button(1, context.getString(R.string.hint))
-    private val btnUndo = Button(2, context.getString(R.string.undo))
-    private val buttons = listOf(btnMenu, btnHint, btnUndo)
+    private val btnHome = Button(context.getString(R.string.home), ICON_BACK)
+    private val btnMenu = Button(context.getString(R.string.menu), ICON_MENU)
+    private val btnHint = Button(context.getString(R.string.hint), ICON_HINT)
+    private val btnUndo = Button(context.getString(R.string.undo), ICON_UNDO)
+    private val btnAuto = Button(context.getString(R.string.auto_complete), 0)
+    private val buttons = listOf(btnHome, btnMenu, btnHint, btnUndo, btnAuto)
     private var pressedButton: Button? = null
 
     // ---- paints ----
@@ -98,6 +96,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(90, 255, 255, 255) }
     private val slotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(28, 0, 0, 0) }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val selFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 80, 190, 255) }
+    private val selStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF5CC8FF.toInt() }
     private val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = Color.WHITE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
@@ -108,20 +108,24 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     // ---- interaction state ----
     private var downX = 0f
     private var downY = 0f
+    private var downCard = -1
     private var dragPile = -1
     private var dragIndex = -1
     private var dragging = false
     private var grabDX = 0f
     private var grabDY = 0f
     private val dragOffsets = ArrayList<Float>()
-    private var touchedStock = false
-    private var touchedBlocked: List<Int>? = null
+    private var selPile = -1
+    private var selIndex = -1
+    private var selTime = 0L
     private var lockedUntil = 0L
+    private var autoRunning = false
     private var hintIndex = 0
     private var hint: HintShow? = null
     private var toast: Pair<String, Long>? = null
     private val particles = ArrayList<Particle>()
-    private val pendingSounds = ArrayList<Pair<Long, Sfx>>()
+    private val floaters = ArrayList<Floater>()
+    private val pendingSounds = ArrayList<Triple<Long, Sfx, Float>>()
     private var win: WinAnimation? = null
     private var stuckReported = false
 
@@ -153,51 +157,62 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     }
 
     private class HintShow(val hint: Hint, val start: Long, val ids: List<Int>, val toPile: Int)
-    private class Particle(var x: Float, var y: Float, val vx: Float, val vy: Float, val born: Long, val life: Long, val color: Int, val size: Float)
+    private class Particle(val x: Float, val y: Float, val vx: Float, val vy: Float, val born: Long, val life: Long, val color: Int, val size: Float)
+    private class Floater(val text: String, val x: Float, val y: Float, val born: Long)
 
     // =====================================================================================
     // Game lifecycle
     // =====================================================================================
 
-    fun startGame(g: SpiderGame, animateDeal: Boolean) {
+    fun startGame(g: CardGame, animateDeal: Boolean) {
         game = g
         win = null
         hint = null
         hintIndex = 0
+        selPile = -1
+        autoRunning = false
         particles.clear()
+        floaters.clear()
         pendingSounds.clear()
         stuckReported = false
-        sprites.forEach { it.hidden = false; it.dragging = false; it.shakeStart = 0 }
         dragging = false
+        lockedUntil = 0
+        sprites = Array(g.cardCount) { Sprite(it) }
+        cardPile = IntArray(g.cardCount)
+        cardIndex = IntArray(g.cardCount)
+        computeLayout()
         if (cw <= 0f || !animateDeal) {
             relayout(instant = true)
             listener?.onDealAnimationFinished()
             return
         }
-        // Everything starts face down in the stock, then is dealt round-robin.
-        val sx = rightX; val sy = stockY
+        // Everything starts face down in a pile at the stock (or centre) and is dealt out in pile order.
+        val stock = g.piles.firstOrNull { it.kind == PileKind.STOCK }
+        val origin = stock?.let { layout!!.geoms[it.id] }
+        val sx = origin?.x ?: (area.centerX() - cw / 2)
+        val sy = origin?.y ?: (area.bottom - ch)
         sprites.forEach {
             it.x = sx; it.y = sy; it.pin(); it.targetUp = false; it.faceFrom = false; it.flipping = false
             it.z = it.id; it.prevZ = it.id
         }
         val now = SystemClock.uptimeMillis()
         val order = HashMap<Int, Int>()
-        for (p in 0 until PILE_COUNT) g.piles[p].forEachIndexed { row, id -> order[id] = row * PILE_COUNT + p }
-        val step = 32L
-        val lead = 650L
-        val lastDeal = lead + 53 * step
+        var n = 0
+        // Deal row by row across the tableau-like piles so it looks like a real deal.
+        val dealt = g.piles.filter { it.kind != PileKind.STOCK }
+        val maxRows = dealt.maxOf { it.size }
+        for (row in 0 until maxRows) for (p in dealt) if (row < p.size) order[p.cards[row]] = n++
+        val step = if (n > 60) 26L else 36L
+        val lead = 600L
+        val lastDeal = lead + (n - 1) * step
         relayout(
             delayOf = { id -> order[id]?.let { lead + it * step } ?: 0L },
             durOf = { _, _ -> 300L },
-            flipDelayOf = { id ->
-                val p = g.piles.indexOfFirst { it.isNotEmpty() && it.last() == id }
-                lastDeal + 320 + p * 45L
-            },
+            flipDelayOf = { id -> order[id]?.let { lead + it * step + 150 } ?: 0L },
         )
         sound.play(Sfx.SHUFFLE)
-        for (i in 0 until 54) if (i % 2 == 0) pendingSounds.add(now + lead + i * step to Sfx.DEAL)
-        for (p in 0 until PILE_COUNT) pendingSounds.add(now + lastDeal + 320 + p * 45L to Sfx.FLIP)
-        lockedUntil = now + lastDeal + 320 + PILE_COUNT * 45 + 250
+        for (i in 0 until n) if (i % 2 == 0) pendingSounds.add(Triple(now + lead + i * step, Sfx.DEAL, 0.6f))
+        lockedUntil = now + lastDeal + 450
         postDelayed({ if (game === g) listener?.onDealAnimationFinished() }, lockedUntil - now)
         invalidate()
     }
@@ -205,9 +220,10 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     fun setSafeInsets(l: Int, t: Int, r: Int, b: Int) {
         safe.set(l, t, r, b)
         computeLayout()
+        if (game != null) relayout(instant = true)
     }
 
-    val isBusy get() = SystemClock.uptimeMillis() < lockedUntil
+    val isBusy get() = SystemClock.uptimeMillis() < lockedUntil || autoRunning
 
     // =====================================================================================
     // Layout
@@ -216,72 +232,35 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bgPaint.shader = null
         computeLayout()
+        if (game != null) relayout(instant = true)
     }
 
     private fun computeLayout() {
         if (width == 0 || height == 0) return
         val margin = 6 * dp
+        barHeight = 46 * dp
         val l = safe.left + margin
         val r = width - safe.right - margin
-        val t = safe.top + margin
-        val b = height - safe.bottom - margin
-        val availW = r - l
-        val availH = b - t
-        // 10 tableau columns + a side panel on each side, gaps of 0.12 card widths.
-        var w = availW / (12f + 13 * 0.12f)
-        w = min(w, availH / (1.4f * 3.3f))
-        cw = w
-        ch = w * 1.4f
-        gap = w * 0.12f
-        val used = 12 * cw + 13 * gap
-        val x0 = l + (availW - used) / 2 + gap
-        leftX = x0
-        for (i in 0 until PILE_COUNT) pileX[i] = x0 + (cw + gap) * (i + 1)
-        rightX = x0 + (cw + gap) * 11
-        pilesTop = t
-        bottomLimit = b
-        stockY = t
-
-        val bh = cw * 0.66f
-        btnMenu.rect.set(leftX, t, leftX + cw, t + bh)
-        btnUndo.rect.set(rightX, b - bh, rightX + cw, b)
-        btnHint.rect.set(rightX, b - bh * 2 - gap, rightX + cw, b - bh - gap)
-        hudRect.set(leftX, t + bh + gap, leftX + cw, t + bh + gap + cw * 1.25f)
-        foundationStep = min(ch * 0.13f, (b - hudRect.bottom - gap - ch) / 7f)
-        foundationY = b - ch - foundationStep * 7
-
+        val top = safe.top + 4 * dp
+        // Top bar buttons
+        val bw = 54 * dp; val bh = barHeight - 6 * dp
+        btnHome.rect.set(l, top, l + bw, top + bh)
+        btnMenu.rect.set(r - bw, top, r, top + bh)
+        btnUndo.rect.set(r - bw * 2 - 6 * dp, top, r - bw - 6 * dp, top + bh)
+        btnHint.rect.set(r - bw * 3 - 12 * dp, top, r - bw * 2 - 12 * dp, top + bh)
+        area.set(l, top + barHeight + 2 * dp, r, height - safe.bottom - margin)
+        val aw = 170 * dp; val ah = 42 * dp
+        btnAuto.rect.set(area.centerX() - aw / 2, area.bottom - ah - 8 * dp, area.centerX() + aw / 2, area.bottom - 8 * dp)
+        val g = game ?: return
+        val lay = Layouts.compute(g, area)
+        layout = lay
+        cw = lay.cw; ch = lay.ch
         renderer.resize(cw.toInt(), ch.toInt(), backIndex)
         slotPaint.strokeWidth = max(1.5f, cw * 0.012f)
-        if (game != null) relayout(instant = true)
         invalidate()
     }
 
-    private fun computePileOffsets(p: Int) {
-        val g = game ?: return
-        val pile = g.piles[p]
-        var downGaps = 0; var upGaps = 0
-        for (j in 0 until pile.size - 1) if (g.faceUp[pile[j]]) upGaps++ else downGaps++
-        var d = ch * 0.11f
-        var u = ch * 0.27f
-        val avail = bottomLimit - pilesTop - ch
-        if (downGaps * d + upGaps * u > avail) {
-            d = ch * 0.065f
-            if (downGaps * d + upGaps * u > avail && upGaps > 0) u = max(ch * 0.09f, (avail - downGaps * d) / upGaps)
-            if (downGaps * d + upGaps * u > avail && downGaps > 0) d = max(ch * 0.03f, (avail - upGaps * u) / downGaps)
-        }
-        pileDown[p] = d; pileUp[p] = u
-    }
-
-    private fun cardYInPile(p: Int, index: Int): Float {
-        val g = game!!
-        val pile = g.piles[p]
-        var y = pilesTop
-        for (j in 0 until index) y += if (g.faceUp[pile[j]]) pileUp[p] else pileDown[p]
-        return y
-    }
-
-    private fun stockGroupY(group: Int) = stockY + group * ch * 0.085f
-
+    /** Target position of every card according to the game state and layout. */
     private fun relayout(
         delayOf: (Int) -> Long = { 0L },
         durOf: ((Int, Float) -> Long)? = null,
@@ -289,19 +268,37 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         instant: Boolean = false,
     ) {
         val g = game ?: return
-        if (cw <= 0f) return
+        val lay = layout ?: return
         val now = SystemClock.uptimeMillis()
-        val tx = FloatArray(CARD_COUNT); val ty = FloatArray(CARD_COUNT); val tz = IntArray(CARD_COUNT)
-        g.stock.forEachIndexed { i, id -> tx[id] = rightX; ty[id] = stockGroupY(i / PILE_COUNT); tz[id] = i }
-        g.foundations.forEachIndexed { k, run ->
-            run.forEachIndexed { i, id -> tx[id] = leftX; ty[id] = foundationY + k * foundationStep; tz[id] = 200 + k * 13 + i }
-        }
-        for (p in 0 until PILE_COUNT) {
-            computePileOffsets(p)
-            var y = pilesTop
-            g.piles[p].forEachIndexed { j, id ->
-                tx[id] = pileX[p]; ty[id] = y; tz[id] = 1000 + j
-                y += if (g.faceUp[id]) pileUp[p] else pileDown[p]
+        val n = g.cardCount
+        val tx = FloatArray(n); val ty = FloatArray(n); val tz = IntArray(n)
+        for (p in g.piles) {
+            val geo = lay.geoms[p.id]
+            var d = 0f; var u = 0f
+            if (geo.fan == Fan.DOWN) {
+                var downGaps = 0; var upGaps = 0
+                for (j in 0 until p.size - 1) if (g.faceUp[p.cards[j]]) upGaps++ else downGaps++
+                d = ch * 0.11f; u = ch * 0.26f
+                val avail = geo.limitBottom - geo.y - ch
+                if (downGaps * d + upGaps * u > avail) {
+                    d = ch * 0.065f
+                    if (downGaps * d + upGaps * u > avail && upGaps > 0) u = max(ch * 0.09f, (avail - downGaps * d) / upGaps)
+                    if (downGaps * d + upGaps * u > avail && downGaps > 0) d = max(ch * 0.03f, (avail - upGaps * u) / downGaps)
+                }
+            }
+            var y = geo.y
+            p.cards.forEachIndexed { j, id ->
+                cardPile[id] = p.id; cardIndex[id] = j
+                tz[id] = p.id * 200 + j
+                when (geo.fan) {
+                    Fan.STACK -> { tx[id] = geo.x; ty[id] = geo.y }
+                    Fan.DOWN -> { tx[id] = geo.x; ty[id] = y; y += if (g.faceUp[id]) u else d }
+                    Fan.WASTE -> {
+                        val k = max(0, j - (p.size - geo.visible))
+                        tx[id] = geo.x + k * geo.dx; ty[id] = geo.y + k * geo.dy
+                    }
+                    Fan.ROW -> { val k = j / geo.group; tx[id] = geo.x + k * geo.dx; ty[id] = geo.y + k * geo.dy }
+                }
             }
         }
         for (s in sprites) {
@@ -356,51 +353,67 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     // Actions
     // =====================================================================================
 
-    private fun tryMove(from: Int, index: Int, to: Int, fromDrag: Boolean): Boolean {
+    private fun noteFirst(g: CardGame) { if (!g.counted) listener?.onFirstMove() }
+
+    private fun doMove(from: Int, index: Int, to: Int, fromDrag: Boolean): Boolean {
         val g = game ?: return false
-        val first = !g.counted
+        if (!g.canMove(from, index, to)) return false
+        noteFirst(g)
+        val before = g.score
         val r = g.move(from, index, to) ?: return false
-        if (first) listener?.onFirstMove()
-        sound.play(Sfx.PLACE)
-        animateResult(r, if (fromDrag) 150L else 230L)
+        playMoveSound(g, r)
+        animateResult(r, if (fromDrag) 150L else 240L)
+        scoreFloater(g, before, to)
         afterChange()
         return true
     }
 
-    fun deal() {
+    private fun doTap(pile: Int) {
+        val g = game ?: return
+        noteFirst(g)
+        val before = g.score
+        val dest = g.piles.firstOrNull { it.kind == PileKind.WASTE || it.kind == PileKind.DISCARD }
+        val r = g.tap(pile, g.piles[pile].lastIndex) ?: return
+        playMoveSound(g, r)
+        animateResult(r, 260L)
+        val target = if (g is PyramidGame) g.discard.id else dest?.id ?: pile
+        scoreFloater(g, before, target)
+        afterChange()
+    }
+
+    private fun playMoveSound(g: CardGame, r: MoveResult) {
+        if (g is TriPeaksGame && r.streak > 0) sound.play(Sfx.PLACE, 1f, min(2f, 0.9f + r.streak * 0.07f))
+        else if (g is PyramidGame) { sound.play(Sfx.PLACE); sound.play(Sfx.CHIME, 0.6f) }
+        else sound.play(Sfx.PLACE)
+    }
+
+    private fun scoreFloater(g: CardGame, before: Int, pileId: Int) {
+        if (g !is TriPeaksGame && g !is PyramidGame) return
+        val delta = g.score - before
+        if (delta <= 0) return
+        val geo = layout?.geoms?.get(pileId) ?: return
+        floaters.add(Floater("+$delta", geo.x + cw / 2, geo.y, SystemClock.uptimeMillis() + 200))
+    }
+
+    fun doStock() {
         val g = game ?: return
         if (isBusy || win != null) return
-        if (g.stock.isEmpty()) return
-        if (!g.canDeal()) {
+        if (g.stockBlocked()) {
             showToast(context.getString(R.string.cant_deal_empty))
-            sound.play(Sfx.INVALID)
-            haptic(false)
+            sound.play(Sfx.INVALID); haptic(false)
             return
         }
-        val first = !g.counted
-        val r = g.deal() ?: return
-        if (first) listener?.onFirstMove()
-        hint = null
-        val now = SystemClock.uptimeMillis()
-        val step = 75L
-        val order = r.moved.withIndex().associate { it.value to it.index }
-        val runCards = r.completedRuns.flatten().toSet()
-        val dealEnd = (PILE_COUNT - 1) * step + 280
-        relayout(
-            delayOf = { id ->
-                when {
-                    order.containsKey(id) && !runCards.contains(id) -> order.getValue(id) * step
-                    runCards.contains(id) -> runDelay(r, id, dealEnd)
-                    order.containsKey(id) -> order.getValue(id) * step
-                    else -> 0L
-                }
-            },
-            durOf = { id, dist -> if (order.containsKey(id)) 280L else if (runCards.contains(id)) 380L else defaultDuration(dist) },
-            flipDelayOf = { id -> order[id]?.let { it * step + 60 } ?: (dealEnd + r.completedRuns.size * 13 * RUN_STEP + 400) },
-        )
-        for (i in 0 until PILE_COUNT) pendingSounds.add(now + i * step to Sfx.DEAL)
-        scheduleRunEffects(r, now, dealEnd)
-        lockedUntil = now + dealEnd + if (r.completedRuns.isNotEmpty()) r.completedRuns.size * 13 * RUN_STEP + 500 else 0
+        if (!g.canStock()) {
+            if (g is PyramidGame && g.stockPile.isEmpty()) showToast(context.getString(R.string.no_recycles))
+            sound.play(Sfx.INVALID); haptic(false)
+            return
+        }
+        noteFirst(g)
+        clearSelection()
+        val r = g.stock() ?: return
+        val drawn = r.phases.firstOrNull()?.ids?.size ?: 0
+        if (r.recycled) sound.play(Sfx.UNDO) else if (drawn <= 1) sound.play(Sfx.FLIP)
+        animateResult(r, 260L, stock = true)
         afterChange()
     }
 
@@ -411,22 +424,19 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             showToast(context.getString(R.string.nothing_to_undo))
             return
         }
+        clearSelection()
         g.undo()
         sound.play(Sfx.UNDO)
         hint = null
         stuckReported = false
-        // Cards returning to the stock go in reverse deal order for a nice "rewind".
-        val stockIds = g.stock.takeLast(PILE_COUNT).withIndex().associate { it.value to (PILE_COUNT - 1 - it.index) }
-        relayout(
-            delayOf = { id -> stockIds[id]?.let { it * 40L } ?: 0L },
-            flipDelayOf = { id -> stockIds[id]?.let { it * 40L } ?: 0L },
-        )
+        relayout()
         afterChange()
     }
 
     fun showHint() {
         val g = game ?: return
         if (isBusy || win != null) return
+        clearSelection()
         val hints = g.hints()
         if (hints.isEmpty()) {
             sound.play(Sfx.INVALID)
@@ -438,52 +448,75 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         sound.play(Sfx.HINT)
         val now = SystemClock.uptimeMillis()
         hint = when (h) {
-            is Hint.Move -> HintShow(h, now, g.piles[h.fromPile].subList(h.index, g.piles[h.fromPile].size).toList(), h.toPile)
-            Hint.Deal -> {
-                if (!g.canDeal()) showToast(context.getString(R.string.cant_deal_empty))
-                else showToast(context.getString(R.string.hint_deal))
+            is Hint.Move -> HintShow(h, now, g.piles[h.from].cards.subList(h.index, g.piles[h.from].size).toList(), h.to)
+            is Hint.Tap -> {
+                val p = g.piles[h.pile]
+                val to = g.piles.firstOrNull { it.kind == (if (g is TriPeaksGame) PileKind.WASTE else PileKind.DISCARD) }?.id ?: -1
+                HintShow(h, now, listOf(p.top), to)
+            }
+            Hint.Stock -> {
+                if (g.stockBlocked()) showToast(context.getString(R.string.cant_deal_empty))
                 HintShow(h, now, emptyList(), -1)
             }
         }
         invalidate()
     }
 
-    private fun runDelay(r: MoveResult, id: Int, base: Long): Long {
-        r.completedRuns.forEachIndexed { k, run ->
-            val i = run.indexOf(id)
-            if (i >= 0) return base + 80 + k * 13 * RUN_STEP + (12 - i) * RUN_STEP
+    /** Plays the automatic finishing moves one after another. */
+    private fun runAutoComplete() {
+        val g = game ?: return
+        if (autoRunning) return
+        autoRunning = true
+        clearSelection()
+        fun step() {
+            if (game !== g) return
+            val m = g.autoCompleteMove()
+            if (m == null || g.isWon) {
+                autoRunning = false
+                afterChange()
+                return
+            }
+            val r = g.move(m.from, m.index, m.to)
+            if (r == null) { autoRunning = false; return }
+            sound.play(Sfx.PLACE, 0.8f)
+            animateResult(r, 200L)
+            listener?.onGameChanged()
+            postDelayed({ step() }, 95)
         }
-        return 0
+        noteFirst(g)
+        step()
     }
 
-    private fun scheduleRunEffects(r: MoveResult, now: Long, base: Long) {
-        r.completedRuns.forEachIndexed { k, _ ->
-            val t = now + base + 80 + k * 13 * RUN_STEP
-            pendingSounds.add(t to Sfx.RUN)
-            val slot = game!!.foundations.size - r.completedRuns.size + k
-            postDelayed({ burst(leftX + cw / 2, foundationY + slot * foundationStep + ch / 2) }, base + 80 + k * 13 * RUN_STEP + 12 * RUN_STEP + 380)
-        }
-    }
-
-    private fun animateResult(r: MoveResult, moveDur: Long) {
+    /**
+     * Choreographs a move: each phase follows the previous one, cards inside a phase are staggered,
+     * cards that turn over flip either in flight (if they move) or after everything lands.
+     */
+    private fun animateResult(r: MoveResult, firstDur: Long, stock: Boolean = false) {
         val now = SystemClock.uptimeMillis()
-        val moved = r.moved.toSet()
-        val runCards = r.completedRuns.flatten().toSet()
-        val runsEnd = if (r.completedRuns.isEmpty()) 0L else moveDur + 80 + r.completedRuns.size * 13 * RUN_STEP + 300
+        val delay = HashMap<Int, Long>()
+        val dur = HashMap<Int, Long>()
+        var t = 0L
+        r.phases.forEachIndexed { k, ph ->
+            val base = if (k == 0) firstDur else 380L
+            ph.ids.forEachIndexed { i, id -> delay[id] = t + i * ph.stagger; dur[id] = base }
+            val end = t + (ph.ids.size - 1) * ph.stagger + base
+            if (ph.celebrate >= 0) {
+                pendingSounds.add(Triple(now + t, Sfx.RUN, 1f))
+                val geo = layout!!.geoms[ph.celebrate]
+                postDelayed({ burst(geo.x + cw / 2, geo.y + ch / 2) }, end)
+            }
+            if (stock && ph.stagger > 0 && ph.ids.size in 2..20) for (i in ph.ids.indices) pendingSounds.add(Triple(now + t + i * ph.stagger, Sfx.DEAL, 0.7f))
+            t = if (k == 0 && r.phases.size > 1) end else end
+        }
+        val total = t
+        val landed = if (r.phases.size > 1) total else firstDur * 2 / 3
         relayout(
-            delayOf = { id -> if (runCards.contains(id)) runDelay(r, id, moveDur) else 0L },
-            durOf = { id, dist ->
-                when {
-                    runCards.contains(id) -> 380L
-                    moved.contains(id) -> moveDur
-                    else -> defaultDuration(dist)
-                }
-            },
-            flipDelayOf = { if (runsEnd > 0) runsEnd else moveDur * 2 / 3 },
+            delayOf = { delay[it] ?: 0L },
+            durOf = { id, dist -> dur[id] ?: defaultDuration(dist) },
+            flipDelayOf = { id -> delay[id]?.let { it + 50 } ?: landed },
         )
-        if (r.flipped.isNotEmpty()) pendingSounds.add(now + (if (runsEnd > 0) runsEnd else moveDur * 2 / 3) to Sfx.FLIP)
-        scheduleRunEffects(r, now, moveDur)
-        if (runsEnd > 0) lockedUntil = now + runsEnd + 150
+        if (r.flipped.any { !delay.containsKey(it) }) pendingSounds.add(Triple(now + landed, Sfx.FLIP, 1f))
+        if (r.phases.size > 1 || r.phases.any { it.ids.size > 3 && it.stagger > 0 }) lockedUntil = now + total + 80
     }
 
     private fun afterChange() {
@@ -493,9 +526,11 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         listener?.onGameChanged()
         val wait = max(0L, lockedUntil - SystemClock.uptimeMillis()) + 350
         if (g.isWon) {
-            lockedUntil = Long.MAX_VALUE
-            postDelayed({ if (game === g) startWinAnimation() }, wait)
-        } else if (!stuckReported && g.isStuck()) {
+            if (lockedUntil != Long.MAX_VALUE) {
+                lockedUntil = Long.MAX_VALUE
+                postDelayed({ if (game === g) startWinAnimation() }, wait)
+            }
+        } else if (!stuckReported && !autoRunning && g.isStuck()) {
             stuckReported = true
             postDelayed({ if (game === g && !g.isWon) listener?.onNoMoves() }, wait + 300)
         }
@@ -532,8 +567,12 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         invalidate()
     }
 
+    private fun clearSelection() {
+        if (selPile >= 0) { selPile = -1; invalidate() }
+    }
+
     // =====================================================================================
-    // Win animation: cards spring off the foundations and bounce across the table, leaving trails.
+    // Win animation: cards spring off the table and bounce across the screen, leaving trails.
     // =====================================================================================
 
     private inner class WinAnimation {
@@ -546,12 +585,11 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         var nextLaunch = lastFrame + 200
         val start = lastFrame
         var reported = false
-        val src = Rect()
         val dst = RectF()
+        val interval = if (sprites.size > 60) 100L else 150L
 
         init {
-            val g = game!!
-            for (r in 12 downTo 0) for (f in 0 until g.foundations.size) queue.addLast(g.foundations[f][r])
+            sprites.sortedByDescending { it.z }.forEach { queue.addLast(it.id) }
         }
 
         fun done() = queue.isEmpty() && active.isEmpty()
@@ -568,50 +606,43 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 if (s.x < width * 0.2f) vx = abs(vx)
                 val vy = -(Random.nextFloat() * 0.8f + 0.5f) * ch * 6f
                 active.add(floatArrayOf(id.toFloat(), s.x, s.y, vx, vy))
-                nextLaunch += 110
+                nextLaunch += interval
                 if (queue.size % 4 == 0) sound.play(Sfx.DEAL, 0.5f, 1.2f)
             }
             val floor = height - ch - safe.bottom
             val gravity = ch * 16f
-            val it = active.iterator()
-            // sub-steps keep the trail dense even when frames are long
-            while (it.hasNext()) {
-                val c = it.next()
-                val sub = 3
-                for (k in 0 until sub) {
-                    val h = dt / sub
+            val iter = active.iterator()
+            while (iter.hasNext()) {
+                val c = iter.next()
+                for (k in 0 until 3) {
+                    val h = dt / 3
                     c[4] += gravity * h
                     c[1] += c[3] * h
                     c[2] += c[4] * h
-                    if (c[2] > floor) {
-                        c[2] = floor; c[4] = -c[4] * 0.8f
-                    }
-                    drawTrailCard(c[0].toInt(), c[1], c[2])
+                    if (c[2] > floor) { c[2] = floor; c[4] = -c[4] * 0.8f }
+                    val bmp = renderer.face(game!!.card(c[0].toInt()))
+                    dst.set(c[1] * scale, c[2] * scale, (c[1] + cw) * scale, (c[2] + ch) * scale)
+                    trailCanvas.drawBitmap(bmp, null, dst, cardPaint)
                 }
-                if (c[1] < -cw * 1.2f || c[1] > width + cw * 0.2f) it.remove()
+                if (c[1] < -cw * 1.2f || c[1] > width + cw * 0.2f) iter.remove()
             }
             if (!reported && (now - start > 3800 || done())) {
                 reported = true
                 listener?.onGameWon()
             }
         }
-
-        fun drawTrailCard(id: Int, x: Float, y: Float) {
-            val bmp = renderer.face(game!!.card(id))
-            dst.set(x * scale, y * scale, (x + cw) * scale, (y + ch) * scale)
-            trailCanvas.drawBitmap(bmp, null, dst, cardPaint)
-        }
     }
 
     private fun startWinAnimation() {
         lockedUntil = 0
+        clearSelection()
         sound.play(Sfx.WIN)
         if (width == 0) { listener?.onGameWon(); return }
+        sprites.forEach { it.targetUp = true; it.flipping = false }
         win = WinAnimation()
         invalidate()
     }
 
-    /** Called when leaving the win screen. */
     fun finishWinAnimation() {
         val w = win ?: return
         if (!w.reported) { w.reported = true; listener?.onGameWon() }
@@ -628,26 +659,30 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         var animating = false
         if (g != null && cw > 0) {
             val it = pendingSounds.iterator()
-            while (it.hasNext()) { val (t, s) = it.next(); if (now >= t) { sound.play(s, if (s == Sfx.DEAL) 0.7f else 1f); it.remove() } }
+            while (it.hasNext()) { val (t, s, v) = it.next(); if (now >= t) { sound.play(s, v); it.remove() } }
             if (pendingSounds.isNotEmpty()) animating = true
 
             drawSlots(canvas, g)
-            drawPanels(canvas, g)
-
-            sprites.forEach { it.update(now) }
+            sprites.forEach { s -> s.update(now) }
             val order = sprites.sortedBy { effectiveZ(it, now) }
             for (s in order) {
                 if (s.hidden) continue
                 if (drawCard(canvas, s, now)) animating = true
             }
+            drawSelection(canvas, g)
             if (drawHint(canvas, g, now)) animating = true
             if (drawParticles(canvas, now)) animating = true
-            if (drawToast(canvas, now)) animating = true
+            if (drawFloaters(canvas, now)) animating = true
             win?.let {
                 it.step(now)
                 canvas.drawBitmap(it.trail, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), cardPaint)
                 if (!it.done()) animating = true
             }
+            drawTopBar(canvas, g)
+            btnAuto.visible = win == null && !autoRunning && !isBusy && g.canAutoComplete()
+            if (btnAuto.visible) drawPill(canvas, btnAuto)
+            if (drawToast(canvas, now)) animating = true
+            if (isBusy && lockedUntil != Long.MAX_VALUE) animating = true
         }
         if (animating) postInvalidateOnAnimation()
     }
@@ -668,80 +703,118 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), feltPaint)
     }
 
-    private fun slot(canvas: Canvas, x: Float, y: Float) {
+    private fun slotRect(canvas: Canvas, x: Float, y: Float) {
         val r = renderer.radius
         canvas.drawRoundRect(x, y, x + cw, y + ch, r, r, slotFill)
         canvas.drawRoundRect(x, y, x + cw, y + ch, r, r, slotPaint)
     }
 
-    private fun drawSlots(canvas: Canvas, g: SpiderGame) {
-        for (p in 0 until PILE_COUNT) slot(canvas, pileX[p], pilesTop)
-        if (g.stock.isEmpty()) {
-            slot(canvas, rightX, stockY)
-            iconPaint.strokeWidth = cw * 0.03f
-            iconPaint.color = Color.argb(90, 255, 255, 255)
-            canvas.drawCircle(rightX + cw / 2, stockY + ch / 2, cw * 0.2f, iconPaint)
-            canvas.drawLine(rightX + cw * 0.36f, stockY + ch / 2 + cw * 0.14f, rightX + cw * 0.64f, stockY + ch / 2 - cw * 0.14f, iconPaint)
-            iconPaint.color = Color.WHITE
+    private fun drawSlots(canvas: Canvas, g: CardGame) {
+        val lay = layout ?: return
+        val firstEmptyDone = HashSet<PileKind>()
+        for (p in g.piles) {
+            val geo = lay.geoms[p.id]
+            when (geo.slot) {
+                SlotStyle.NONE -> {}
+                SlotStyle.FIRST_EMPTY -> if (p.isEmpty() && firstEmptyDone.add(p.kind)) slotRect(canvas, geo.x, geo.y)
+                SlotStyle.PLAIN, SlotStyle.CELL -> slotRect(canvas, geo.x, geo.y)
+                SlotStyle.FOUNDATION -> {
+                    slotRect(canvas, geo.x, geo.y)
+                    textPaint.typeface = boldText
+                    textPaint.textSize = cw * 0.42f
+                    textPaint.color = Color.argb(60, 255, 255, 255)
+                    canvas.drawText("A", geo.x + cw / 2, geo.y + ch / 2 + cw * 0.15f, textPaint)
+                }
+                SlotStyle.STOCK -> {
+                    slotRect(canvas, geo.x, geo.y)
+                    if (p.isEmpty()) drawStockIcon(canvas, geo, g.canStock())
+                }
+            }
         }
-        if (g.foundations.size < 8) slot(canvas, leftX, foundationY + g.foundations.size * foundationStep)
+        // Stocks without a slot (Spider, TriPeaks) still show a marker once empty.
+        for (p in g.piles) if (p.kind == PileKind.STOCK && p.isEmpty() && lay.geoms[p.id].slot == SlotStyle.NONE && lay.geoms[p.id].fan == Fan.ROW) {
+            val geo = lay.geoms[p.id]
+            val x = if (geo.dx < 0) geo.x else geo.x + 22 * geo.dx
+            slotRect(canvas, x, geo.y)
+            drawStockIcon(canvas, PileGeom(x, geo.y), false)
+        }
     }
 
-    private fun drawPanels(canvas: Canvas, g: SpiderGame) {
+    private fun drawStockIcon(canvas: Canvas, geo: PileGeom, recycle: Boolean) {
+        val cx = geo.x + cw / 2; val cy = geo.y + ch / 2
+        iconPaint.strokeWidth = cw * 0.035f
+        iconPaint.color = Color.argb(130, 255, 255, 255)
+        val r = cw * 0.22f
+        if (recycle) {
+            canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 300f, false, iconPaint)
+            val ax = cx + r * cos(Math.toRadians(-60.0)).toFloat(); val ay = cy + r * sin(Math.toRadians(-60.0)).toFloat()
+            canvas.drawLine(ax, ay, ax - r * 0.5f, ay - r * 0.05f, iconPaint)
+            canvas.drawLine(ax, ay, ax + r * 0.05f, ay + r * 0.5f, iconPaint)
+        } else {
+            canvas.drawCircle(cx, cy, r, iconPaint)
+            canvas.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.7f, cy - r * 0.7f, iconPaint)
+        }
+        iconPaint.color = Color.WHITE
+    }
+
+    private fun drawTopBar(canvas: Canvas, g: CardGame) {
         btnUndo.enabled = g.canUndo
-        for (b in buttons) drawButton(canvas, b)
-        if (!showHud) return
-        val cx = hudRect.centerX()
-        var y = hudRect.top + cw * 0.17f
+        fxPaint.color = Color.argb(70, 0, 0, 0)
+        canvas.drawRect(0f, 0f, width.toFloat(), area.top - 2 * dp, fxPaint)
+        for (b in listOf(btnHome, btnHint, btnUndo, btnMenu)) drawButton(canvas, b)
+        val cy = btnHome.rect.centerY()
+        textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = boldText
-        textPaint.textSize = cw * 0.15f
-        textPaint.color = 0xFFFFD54F.toInt()
-        val diff = context.getString(when (g.suits) { 1 -> R.string.easy; 2 -> R.string.medium; else -> R.string.hard })
-        canvas.drawText(diff, cx, y, textPaint)
-        y += cw * 0.08f
+        textPaint.textSize = 16 * dp
+        textPaint.color = Color.WHITE
+        canvas.drawText(title, btnHome.rect.right + 12 * dp, cy + 6 * dp, textPaint)
+        textPaint.textAlign = Paint.Align.CENTER
+        if (!showHud) return
         val items = listOf(
-            context.getString(R.string.time) to formatTime(listener?.elapsedMs() ?: g.elapsedMs),
             context.getString(R.string.score) to g.score.toString(),
+            context.getString(R.string.time) to formatTime(listener?.elapsedMs() ?: g.elapsedMs),
             context.getString(R.string.moves) to g.moves.toString(),
         )
+        val colW = 92 * dp
+        var x = width / 2f - colW
         for ((label, value) in items) {
-            y += cw * 0.14f
             textPaint.typeface = plainText
-            textPaint.textSize = cw * 0.11f
+            textPaint.textSize = 11 * dp
             textPaint.color = Color.argb(170, 255, 255, 255)
-            canvas.drawText(label, cx, y, textPaint)
-            y += cw * 0.19f
+            canvas.drawText(label, x, cy - 5 * dp, textPaint)
             textPaint.typeface = boldText
-            textPaint.textSize = cw * 0.19f
+            textPaint.textSize = 17 * dp
             textPaint.color = Color.WHITE
-            canvas.drawText(value, cx, y, textPaint)
+            canvas.drawText(value, x, cy + 14 * dp, textPaint)
+            x += colW
         }
     }
 
     private fun drawButton(canvas: Canvas, b: Button) {
         val r = b.rect
         val pressed = pressedButton === b
-        btnPaint.color = if (pressed) Color.argb(110, 255, 255, 255) else Color.argb(48, 0, 0, 0)
-        canvas.drawRoundRect(r, r.height() * 0.25f, r.height() * 0.25f, btnPaint)
-        btnPaint.color = Color.argb(if (pressed) 0 else 40, 255, 255, 255)
-        btnPaint.style = Paint.Style.STROKE
-        btnPaint.strokeWidth = dp
-        canvas.drawRoundRect(r, r.height() * 0.25f, r.height() * 0.25f, btnPaint)
-        btnPaint.style = Paint.Style.FILL
+        btnPaint.color = if (pressed) Color.argb(90, 255, 255, 255) else Color.argb(36, 255, 255, 255)
+        canvas.drawRoundRect(r, r.height() * 0.3f, r.height() * 0.3f, btnPaint)
         val alpha = if (b.enabled) 255 else 90
+        iconPaint.color = Color.WHITE
         iconPaint.alpha = alpha
-        iconPaint.strokeWidth = r.height() * 0.07f
+        iconPaint.strokeWidth = r.height() * 0.065f
         val icx = r.centerX(); val icy = r.top + r.height() * 0.38f; val s = r.height() * 0.2f
-        when (b) {
-            btnMenu -> for (k in -1..1) canvas.drawLine(icx - s, icy + k * s * 0.62f, icx + s, icy + k * s * 0.62f, iconPaint)
-            btnUndo -> {
+        when (b.icon) {
+            ICON_MENU -> for (k in -1..1) canvas.drawLine(icx - s, icy + k * s * 0.62f, icx + s, icy + k * s * 0.62f, iconPaint)
+            ICON_BACK -> {
+                canvas.drawLine(icx - s, icy, icx + s, icy, iconPaint)
+                canvas.drawLine(icx - s, icy, icx - s * 0.4f, icy - s * 0.6f, iconPaint)
+                canvas.drawLine(icx - s, icy, icx - s * 0.4f, icy + s * 0.6f, iconPaint)
+            }
+            ICON_UNDO -> {
                 val arc = RectF(icx - s, icy - s * 0.85f, icx + s, icy + s * 0.85f)
                 canvas.drawArc(arc, 200f, 250f, false, iconPaint)
                 val ax = icx - s * 0.94f; val ay = icy - s * 0.29f
                 canvas.drawLine(ax, ay, ax - s * 0.1f, ay - s * 0.6f, iconPaint)
                 canvas.drawLine(ax, ay, ax + s * 0.55f, ay - s * 0.15f, iconPaint)
             }
-            btnHint -> {
+            ICON_HINT -> {
                 canvas.drawArc(RectF(icx - s * 0.75f, icy - s * 1.05f, icx + s * 0.75f, icy + s * 0.45f), 135f, 270f, false, iconPaint)
                 canvas.drawLine(icx - s * 0.53f, icy + s * 0.24f, icx - s * 0.35f, icy + s * 0.7f, iconPaint)
                 canvas.drawLine(icx + s * 0.53f, icy + s * 0.24f, icx + s * 0.35f, icy + s * 0.7f, iconPaint)
@@ -750,10 +823,20 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             }
         }
         textPaint.typeface = boldText
-        textPaint.textSize = r.height() * 0.2f
+        textPaint.textSize = r.height() * 0.22f
         textPaint.color = Color.argb(alpha, 255, 255, 255)
-        canvas.drawText(b.label, icx, r.bottom - r.height() * 0.11f, textPaint)
+        canvas.drawText(b.label, icx, r.bottom - r.height() * 0.1f, textPaint)
         iconPaint.alpha = 255
+    }
+
+    private fun drawPill(canvas: Canvas, b: Button) {
+        val r = b.rect
+        btnPaint.color = if (pressedButton === b) 0xFFFFE08A.toInt() else 0xFFFFC83D.toInt()
+        canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, btnPaint)
+        textPaint.typeface = boldText
+        textPaint.textSize = 15 * dp
+        textPaint.color = 0xFF1D1A10.toInt()
+        canvas.drawText(b.label, r.centerX(), r.centerY() + 5 * dp, textPaint)
     }
 
     /** Returns true while the card still animates. */
@@ -804,7 +887,19 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         return animating
     }
 
-    private fun drawHint(canvas: Canvas, g: SpiderGame, now: Long): Boolean {
+    private fun drawSelection(canvas: Canvas, g: CardGame) {
+        if (selPile < 0) return
+        val p = g.piles[selPile]
+        if (selIndex !in p.cards.indices) { selPile = -1; return }
+        val first = sprites[p.cards[selIndex]]; val last = sprites[p.top]
+        val r = renderer.radius
+        val rect = RectF(min(first.x, last.x), min(first.y, last.y), max(first.x, last.x) + cw, max(first.y, last.y) + ch)
+        canvas.drawRoundRect(rect, r, r, selFill)
+        selStroke.strokeWidth = cw * 0.035f
+        canvas.drawRoundRect(rect, r, r, selStroke)
+    }
+
+    private fun drawHint(canvas: Canvas, g: CardGame, now: Long): Boolean {
         val h = hint ?: return false
         val t = now - h.start
         if (t > 2200) { hint = null; return false }
@@ -813,21 +908,29 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         glowPaint.color = Color.argb((255 * fade * pulse).toInt(), 255, 214, 64)
         glowPaint.strokeWidth = cw * 0.05f
         val r = renderer.radius
-        when (val hh = h.hint) {
-            is Hint.Move -> {
+        val lay = layout ?: return false
+        fun glowPileTop(pileId: Int): Pair<Float, Float> {
+            val dst = g.piles[pileId]
+            val geo = lay.geoms[pileId]
+            val dx = if (dst.isEmpty()) geo.x else sprites[dst.top].toX
+            val dy = if (dst.isEmpty()) geo.y else sprites[dst.top].toY
+            canvas.drawRoundRect(dx - 2, dy - 2, dx + cw + 2, dy + ch + 2, r, r, glowPaint)
+            return dx to dy
+        }
+        when (h.hint) {
+            is Hint.Move, is Hint.Tap -> {
                 if (h.ids.isEmpty()) return false
                 val first = sprites[h.ids.first()]; val last = sprites[h.ids.last()]
-                canvas.drawRoundRect(first.x - 2, first.y - 2, first.x + cw + 2, last.y + ch + 2, r, r, glowPaint)
-                val dst = g.piles[hh.toPile]
-                val dx = pileX[hh.toPile]
-                val dy = if (dst.isEmpty()) pilesTop else sprites[dst.last()].y
-                canvas.drawRoundRect(dx - 2, dy - 2, dx + cw + 2, dy + ch + 2, r, r, glowPaint)
-                // Ghost of the cards travelling to the destination.
+                canvas.drawRoundRect(first.x - 2, first.y - 2, last.x + cw + 2, last.y + ch + 2, r, r, glowPaint)
+                if (h.toPile < 0) return true
+                val (dx, dy) = glowPileTop(h.toPile)
                 val p = ((t - 250) / 650f).coerceIn(0f, 1f)
                 if (t in 250..1700) {
                     val e = easeOutCubic(p)
-                    val targetY = if (dst.isEmpty()) pilesTop else dy + pileUp[hh.toPile]
-                    val ox = (dx - first.x) * e; val oy = (targetY - first.y) * e
+                    val geo = lay.geoms[h.toPile]
+                    val dstPile = g.piles[h.toPile]
+                    val offset = if (geo.fan == Fan.DOWN && dstPile.isNotEmpty()) ch * 0.26f else 0f
+                    val ox = (dx - first.x) * e; val oy = (dy + offset - first.y) * e
                     cardPaint.alpha = (170 * (if (t > 1300) 1f - (t - 1300) / 400f else 1f)).toInt().coerceIn(0, 255)
                     for (id in h.ids) {
                         val s = sprites[id]
@@ -836,11 +939,12 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                     cardPaint.alpha = 255
                 }
             }
-            Hint.Deal -> {
-                if (g.stock.isNotEmpty()) {
-                    val top = stockGroupY(g.stock.size / PILE_COUNT - 1)
-                    canvas.drawRoundRect(rightX - 2, stockY - 2, rightX + cw + 2, top + ch + 2, r, r, glowPaint)
-                }
+            Hint.Stock -> {
+                val stock = g.piles.first { it.kind == PileKind.STOCK }
+                if (stock.isNotEmpty()) {
+                    val xs = stock.cards.map { sprites[it].toX }; val ys = stock.cards.map { sprites[it].toY }
+                    canvas.drawRoundRect(xs.min() - 2, ys.min() - 2, xs.max() + cw + 2, ys.max() + ch + 2, r, r, glowPaint)
+                } else glowPileTop(stock.id)
             }
         }
         return true
@@ -849,22 +953,39 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun drawParticles(canvas: Canvas, now: Long): Boolean {
         if (particles.isEmpty()) return false
         val it = particles.iterator()
+        val path = Path()
         while (it.hasNext()) {
             val p = it.next()
-            val t = (now - p.born) / 1000f
             if (now - p.born > p.life) { it.remove(); continue }
+            val t = (now - p.born) / 1000f
             val k = 1f - (now - p.born).toFloat() / p.life
             val px = p.x + p.vx * t
             val py = p.y + p.vy * t + ch * 1.2f * t * t
             fxPaint.color = p.color
             fxPaint.alpha = (255 * k).toInt()
             val sz = p.size * (0.6f + 0.4f * k)
-            // four-point sparkle
-            val path = Path()
+            path.reset()
             path.moveTo(px, py - sz * 2); path.lineTo(px + sz * 0.5f, py - sz * 0.5f); path.lineTo(px + sz * 2, py)
             path.lineTo(px + sz * 0.5f, py + sz * 0.5f); path.lineTo(px, py + sz * 2); path.lineTo(px - sz * 0.5f, py + sz * 0.5f)
             path.lineTo(px - sz * 2, py); path.lineTo(px - sz * 0.5f, py - sz * 0.5f); path.close()
             canvas.drawPath(path, fxPaint)
+        }
+        return true
+    }
+
+    private fun drawFloaters(canvas: Canvas, now: Long): Boolean {
+        if (floaters.isEmpty()) return false
+        val it = floaters.iterator()
+        while (it.hasNext()) {
+            val f = it.next()
+            val t = now - f.born
+            if (t < 0) continue
+            if (t > 900) { it.remove(); continue }
+            val p = t / 900f
+            textPaint.typeface = boldText
+            textPaint.textSize = cw * 0.28f
+            textPaint.color = Color.argb((255 * (1 - p * p)).toInt(), 255, 220, 90)
+            canvas.drawText(f.text, f.x, f.y - p * ch * 0.5f, textPaint)
         }
         return true
     }
@@ -877,9 +998,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         textPaint.typeface = boldText
         textPaint.textSize = 15 * dp
         val tw = textPaint.measureText(text)
-        val cx = (pileX[0] + pileX[PILE_COUNT - 1] + cw) / 2
-        val cy = bottomLimit - 30 * dp - (1 - a) * 10 * dp
-        fxPaint.color = Color.argb((200 * a).toInt(), 20, 20, 24)
+        val cx = area.centerX()
+        val cy = area.bottom - 30 * dp - (1 - a) * 10 * dp
+        fxPaint.color = Color.argb((210 * a).toInt(), 20, 20, 24)
         val pad = 16 * dp
         canvas.drawRoundRect(cx - tw / 2 - pad, cy - 22 * dp, cx + tw / 2 + pad, cy + 12 * dp, 17 * dp, 17 * dp, fxPaint)
         textPaint.color = Color.argb((255 * a).toInt(), 255, 255, 255)
@@ -891,16 +1012,27 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     // Input
     // =====================================================================================
 
-    private fun hitPile(x: Float, y: Float): Pair<Int, Int>? {
-        val g = game ?: return null
-        for (p in 0 until PILE_COUNT) {
-            if (x < pileX[p] || x > pileX[p] + cw) continue
-            val pile = g.piles[p]
-            for (j in pile.indices.reversed()) {
-                val s = sprites[pile[j]]
-                if (y >= s.toY && y <= s.toY + ch) return p to j
+    /** Topmost visible card under the point, using resting positions. */
+    private fun cardAt(x: Float, y: Float): Int? {
+        var best: Sprite? = null
+        for (s in sprites) {
+            if (s.hidden) continue
+            if (x >= s.toX && x <= s.toX + cw && y >= s.toY && y <= s.toY + ch) {
+                if (best == null || s.z > best.z) best = s
             }
-            return p to -1
+        }
+        return best?.id
+    }
+
+    /** Pile whose slot (or column, for tableau piles) contains the point. */
+    private fun pileAt(x: Float, y: Float): Int? {
+        val g = game ?: return null
+        val lay = layout ?: return null
+        for (p in g.piles) {
+            val geo = lay.geoms[p.id]
+            val bottom = if (geo.fan == Fan.DOWN) geo.limitBottom else geo.y + ch
+            if (p.kind == PileKind.BOARD && p.isEmpty()) continue
+            if (x >= geo.x && x <= geo.x + cw && y >= geo.y && y <= bottom) return p.id
         }
         return null
     }
@@ -912,42 +1044,40 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y
-                dragPile = -1; dragging = false; touchedStock = false; touchedBlocked = null
+                dragPile = -1; dragging = false; downCard = -1
                 if (win != null) { finishWinAnimation(); return true }
-                pressedButton = buttons.firstOrNull { it.rect.contains(x, y) }
+                pressedButton = buttons.firstOrNull { (it.visible || it !== btnAuto) && it.rect.contains(x, y) && (it !== btnAuto || btnAuto.visible) }
                 if (pressedButton != null) { invalidate(); return true }
                 if (isBusy) return true
-                val stockBottom = if (g.stock.isEmpty()) stockY + ch else stockGroupY(g.stock.size / PILE_COUNT - 1) + ch
-                if (x >= rightX && x <= rightX + cw && y >= stockY && y <= stockBottom) { touchedStock = true; return true }
-                val hit = hitPile(x, y) ?: return true
-                val (p, j) = hit
-                if (j < 0) return true
-                if (g.canPickUp(p, j)) {
-                    dragPile = p; dragIndex = j
-                    val s = sprites[g.piles[p][j]]
+                val id = cardAt(x, y) ?: return true
+                downCard = id
+                val p = g.piles[cardPile[id]]
+                val j = cardIndex[id]
+                if (p.kind != PileKind.STOCK && g.canPick(p, j)) {
+                    dragPile = p.id; dragIndex = j
+                    val s = sprites[id]
                     grabDX = x - s.x; grabDY = y - s.y
                     dragOffsets.clear()
-                    for (k in j until g.piles[p].size) dragOffsets.add(sprites[g.piles[p][k]].y - s.y)
-                } else if (g.faceUp[g.piles[p][j]]) {
-                    touchedBlocked = g.piles[p].subList(j, g.piles[p].size).toList()
+                    for (k in j until p.size) dragOffsets.add(sprites[p.cards[k]].y - s.y)
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pressedButton != null) {
-                    val inside = pressedButton!!.rect.contains(x, y)
-                    if (!inside) { pressedButton = null; invalidate() }
+                pressedButton?.let { b ->
+                    if (!b.rect.contains(x, y)) { pressedButton = null; invalidate() }
                     return true
                 }
                 if (dragPile >= 0 && !dragging && hypot(x - downX, y - downY) > slop) {
                     dragging = true
                     hint = null
+                    clearSelection()
                     sound.play(Sfx.PICKUP, 0.6f)
-                    for (k in dragIndex until g.piles[dragPile].size) sprites[g.piles[dragPile][k]].dragging = true
+                    val p = g.piles[dragPile]
+                    for (k in dragIndex until p.size) sprites[p.cards[k]].dragging = true
                 }
                 if (dragging) {
-                    val ids = g.piles[dragPile]
-                    for (k in dragIndex until ids.size) {
-                        val s = sprites[ids[k]]
+                    val p = g.piles[dragPile]
+                    for (k in dragIndex until p.size) {
+                        val s = sprites[p.cards[k]]
                         s.x = x - grabDX
                         s.y = y - grabDY + dragOffsets[k - dragIndex]
                     }
@@ -961,16 +1091,11 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                     if (b.rect.contains(x, y)) onButton(b)
                     return true
                 }
-                val tap = hypot(x - downX, y - downY) <= slop
                 if (dragging) {
                     dragging = false
                     drop(g)
-                } else if (tap && touchedStock) {
-                    deal()
-                } else if (tap && dragPile >= 0) {
-                    tapMove(g, dragPile, dragIndex)
-                } else if (tap && touchedBlocked != null) {
-                    shake(touchedBlocked!!)
+                } else if (hypot(x - downX, y - downY) <= slop && !isBusy && win == null) {
+                    handleTap(g, x, y)
                 }
                 dragPile = -1
             }
@@ -985,59 +1110,115 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
 
     private fun onButton(b: Button) {
         when (b) {
-            btnMenu -> { sound.play(Sfx.CLICK); listener?.onMenuPressed() }
+            btnMenu -> { sound.play(Sfx.CLICK); clearSelection(); listener?.onMenuPressed() }
+            btnHome -> { sound.play(Sfx.CLICK); clearSelection(); listener?.onHomePressed() }
             btnHint -> showHint()
             btnUndo -> undo()
+            btnAuto -> runAutoComplete()
         }
     }
 
-    private fun drop(g: SpiderGame) {
-        val lead = sprites[g.piles[dragPile][dragIndex]]
-        var best = -1
-        var bestScore = 0f
-        for (p in 0 until PILE_COUNT) {
-            if (p == dragPile) continue
-            val overlap = min(lead.x + cw, pileX[p] + cw) - max(lead.x, pileX[p])
-            if (overlap < cw * 0.25f) continue
-            if (!g.canMove(dragPile, dragIndex, p)) continue
-            val dst = g.piles[p]
-            val targetY = if (dst.isEmpty()) pilesTop else sprites[dst.last()].toY
-            val vertical = abs(lead.y - targetY)
-            val score = overlap - vertical * 0.15f
-            if (best < 0 || score > bestScore) { best = p; bestScore = score }
+    /**
+     * Tap model: the first tap selects (and highlights) the movable run the card belongs to; the second tap
+     * on a destination moves the largest part of the selection that fits there. A quick second tap on the
+     * selection itself sends it to the best spot. One-tap games (TriPeaks, Pyramid kings) act immediately.
+     */
+    private fun handleTap(g: CardGame, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val hitId = cardAt(x, y)
+        val pileId = hitId?.let { cardPile[it] } ?: pileAt(x, y)
+        val pile = pileId?.let { g.piles[it] }
+        if (pile?.kind == PileKind.STOCK) { clearSelection(); doStock(); return }
+
+        if (selPile >= 0) {
+            val sp = selPile; val si = selIndex
+            val selIds = g.piles[sp].cards.subList(si, g.piles[sp].size).toList()
+            if (pile != null && pile.id != sp) {
+                for (k in si..g.piles[sp].lastIndex) {
+                    if (g.canMove(sp, k, pile.id)) { clearSelection(); doMove(sp, k, pile.id, fromDrag = false); return }
+                }
+                // Not a valid destination: switch selection if the tapped card is selectable, otherwise reject.
+                clearSelection()
+                if (hitId == null || selectionStart(g, pile.id, cardIndex[hitId]) == null) { shake(selIds); return }
+            } else if (pile != null) {
+                clearSelection()
+                if (now - selTime < 450) autoMove(g, sp, si) // double tap
+                return
+            } else {
+                clearSelection()
+                return
+            }
         }
-        if (best >= 0 && tryMove(dragPile, dragIndex, best, fromDrag = true)) return
+        if (hitId == null || pile == null) return
+        val idx = cardIndex[hitId]
+        if (idx == pile.lastIndex && g.canTap(pile, idx)) { doTap(pile.id); return }
+        if (!g.usesSelection) {
+            if (g.faceUp[hitId]) shake(listOf(hitId))
+            return
+        }
+        val start = selectionStart(g, pile.id, idx)
+        if (start == null) {
+            if (g.faceUp[hitId]) shake(listOf(hitId))
+            return
+        }
+        selPile = pile.id; selIndex = start; selTime = now
+        hint = null
+        sound.play(Sfx.PICKUP, 0.5f)
+        haptic(true)
+        invalidate()
+    }
+
+    /** Where a tap on card [idx] of pile [pileId] starts the selection, or null if nothing there can move. */
+    private fun selectionStart(g: CardGame, pileId: Int, idx: Int): Int? {
+        val p = g.piles[pileId]
+        if (g.canPick(p, idx)) {
+            if (idx != p.lastIndex) return idx
+            var k = idx
+            while (k > 0 && g.canPick(p, k - 1)) k--
+            return k
+        }
+        if (!g.faceUp[p.cards[idx]]) return null
+        return (idx + 1..p.lastIndex).firstOrNull { g.canPick(p, it) }
+    }
+
+    private fun autoMove(g: CardGame, pile: Int, index: Int) {
+        for (k in index..g.piles[pile].lastIndex) {
+            val target = g.bestTarget(pile, k) ?: continue
+            doMove(pile, k, target, fromDrag = false)
+            return
+        }
+        shake(g.piles[pile].cards.subList(index, g.piles[pile].size).toList())
+    }
+
+    private fun drop(g: CardGame) {
+        val from = g.piles[dragPile]
+        val lead = sprites[from.cards[dragIndex]]
+        val lay = layout ?: return
+        var best = -1
+        var bestScore = cw * ch * 0.12f
+        for (p in g.piles) {
+            if (p.id == dragPile || !g.canMove(dragPile, dragIndex, p.id)) continue
+            val geo = lay.geoms[p.id]
+            val tx = if (p.isEmpty()) geo.x else sprites[p.top].toX
+            val ty = if (p.isEmpty()) geo.y else sprites[p.top].toY
+            val tBottom = ty + ch + if (geo.fan == Fan.DOWN) ch * 0.6f else 0f
+            val ox = min(lead.x + cw, tx + cw) - max(lead.x, tx)
+            val oy = min(lead.y + ch, tBottom) - max(lead.y, ty - ch * 0.2f)
+            if (ox <= 0 || oy <= 0) continue
+            val score = ox * oy
+            if (score > bestScore) { best = p.id; bestScore = score }
+        }
+        if (best >= 0 && doMove(dragPile, dragIndex, best, fromDrag = true)) return
         sound.play(Sfx.PLACE, 0.5f)
         relayout()
     }
 
-    private fun tapMove(g: SpiderGame, p: Int, j: Int) {
-        if (!tapToMove) return
-        val moving = g.card(g.piles[p][j])
-        var best = -1
-        var bestScore = -1
-        for (k in 1 until PILE_COUNT) {
-            val to = (p + k) % PILE_COUNT
-            if (!g.canMove(p, j, to)) continue
-            val dst = g.piles[to]
-            val score = when {
-                dst.isEmpty() -> if (j == 0) -1 else 1
-                g.card(dst.last()).suit == moving.suit -> 3
-                else -> 2
-            }
-            if (score > bestScore) { best = to; bestScore = score }
-        }
-        if (best >= 0 && bestScore >= 0) {
-            hint = null
-            tryMove(p, j, best, fromDrag = false)
-        } else {
-            shake(g.piles[p].subList(j, g.piles[p].size).toList())
-        }
-    }
-
     companion object {
         const val FLIP_MS = 230f
-        const val RUN_STEP = 42L
+        const val ICON_MENU = 1
+        const val ICON_BACK = 2
+        const val ICON_UNDO = 3
+        const val ICON_HINT = 4
 
         fun formatTime(ms: Long): String {
             val s = ms / 1000

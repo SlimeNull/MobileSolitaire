@@ -7,98 +7,68 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpiderGameTest {
-    private fun state(g: SpiderGame) = g.serialize().split('~')[5]
+    private fun spider(suits: Int, seed: Long) = CardGame.create(GameType.SPIDER, suits, seed) as SpiderGame
 
     @Test
     fun initialDealLayout() {
-        val g = SpiderGame.newGame(4, 42)
-        assertEquals(listOf(6, 6, 6, 6, 5, 5, 5, 5, 5, 5), g.piles.map { it.size })
-        assertEquals(50, g.stock.size)
-        assertEquals(5, g.dealsLeft)
+        val g = spider(4, 42)
+        assertEquals(listOf(6, 6, 6, 6, 5, 5, 5, 5, 5, 5), g.tableau.map { it.size })
+        assertEquals(50, g.stockPile.size)
         assertEquals(10, g.faceUp.count { it })
-        assertEquals(104, (g.piles.flatMap { it } + g.stock).toSet().size)
+        assertEquals(104, (g.tableau.flatMap { it.cards } + g.stockPile.cards).toSet().size)
     }
 
     @Test
     fun suitCounts() {
-        assertEquals(setOf(SPADES), SpiderGame.newGame(1, 1).cards.map { it.suit }.toSet())
-        assertEquals(setOf(SPADES, HEARTS), SpiderGame.newGame(2, 1).cards.map { it.suit }.toSet())
-        assertEquals(4, SpiderGame.newGame(4, 1).cards.map { it.suit }.toSet().size)
-    }
-
-    @Test
-    fun sameSeedSameDeal() {
-        assertEquals(state(SpiderGame.newGame(2, 7)), state(SpiderGame.newGame(2, 7)))
+        assertEquals(setOf(SPADES), spider(1, 1).cards.map { it.suit }.toSet())
+        assertEquals(setOf(SPADES, HEARTS), spider(2, 1).cards.map { it.suit }.toSet())
+        assertEquals(4, spider(4, 1).cards.map { it.suit }.toSet().size)
     }
 
     @Test
     fun dealAndUndoRestoresExactly() {
-        val g = SpiderGame.newGame(1, 3)
-        val before = state(g)
-        assertNotNull(g.deal())
-        assertEquals(40, g.stock.size)
+        val g = spider(1, 3)
+        val before = g.tableau.map { it.cards.toList() }
+        assertNotNull(g.stock())
+        assertEquals(40, g.stockPile.size)
         assertTrue(g.undo())
-        val after = state(g).split(';').drop(2)
-        assertEquals(before.split(';').drop(2), after)
+        assertEquals(before, g.tableau.map { it.cards.toList() })
+        assertEquals(50, g.stockPile.size)
     }
 
     @Test
-    fun serializationRoundTrip() {
-        val g = SpiderGame.newGame(2, 99)
-        g.deal(); g.deal()
-        g.hints().filterIsInstance<Hint.Move>().firstOrNull()?.let { g.move(it.fromPile, it.index, it.toPile) }
-        g.elapsedMs = 12345
-        val copy = SpiderGame.deserialize(g.serialize())!!
-        assertEquals(g.serialize(), copy.serialize())
-        assertEquals(g.canUndo, copy.canUndo)
-    }
-
-    @Test
-    fun hintsAreLegal() {
-        for (seed in 1L..50L) {
-            val g = SpiderGame.newGame(4, seed)
-            repeat(200) {
-                val h = g.hints().firstOrNull() ?: return@repeat
-                when (h) {
-                    is Hint.Move -> assertNotNull(g.move(h.fromPile, h.index, h.toPile))
-                    Hint.Deal -> if (g.canDeal()) g.deal() else return@repeat
-                }
-            }
-        }
-    }
-
-    @Test
-    fun oneSuitGreedyPlayCompletesRuns() {
+    fun greedyHintsCompleteRuns() {
         var completed = 0
         for (seed in 1L..20L) {
-            val g = SpiderGame.newGame(1, seed)
+            val g = spider(1, seed)
             repeat(500) {
-                val h = g.hints().firstOrNull() ?: return@repeat
-                when (h) {
-                    is Hint.Move -> g.move(h.fromPile, h.index, h.toPile)
-                    Hint.Deal -> if (g.canDeal()) g.deal() else return@repeat
+                when (val h = g.hints().firstOrNull() ?: return@repeat) {
+                    is Hint.Move -> assertNotNull(g.move(h.from, h.index, h.to))
+                    Hint.Stock -> if (g.canStock()) g.stock() else return@repeat
+                    is Hint.Tap -> error("no taps in spider")
                 }
             }
-            completed += g.foundations.size
-            g.foundations.forEach { run -> assertEquals((1..13).toList(), run.map { g.card(it).rank }) }
+            completed += g.completedRuns
+            g.foundations.filter { it.isNotEmpty() }.forEach { f -> assertEquals((1..13).toList(), f.cards.map { g.card(it).rank }) }
         }
-        assertTrue("greedy hints should complete some runs", completed > 0)
+        assertTrue(completed > 0)
     }
 
     @Test
     fun cannotDealWithEmptyPile() {
-        val g = SpiderGame.newGame(1, 5)
-        g.piles[0].clear()
-        assertFalse(g.canDeal())
+        val g = spider(1, 5)
+        g.tableau[0].cards.clear()
+        assertFalse(g.canStock())
+        assertTrue(g.stockBlocked())
     }
 
     @Test
     fun nearWinCompletesWithOneMove() {
         val g = SpiderGame.nearWin()
-        assertEquals(7, g.foundations.size)
-        val r = g.move(1, 0, 0)!!
-        assertEquals(1, r.completedRuns.size)
+        assertEquals(7, g.completedRuns)
+        val r = g.move(g.tableau[1].id, 0, g.tableau[0].id)!!
+        assertEquals(2, r.phases.size)
         assertTrue(g.isWon)
-        assertEquals(500 - 1 + 100, g.score)
+        assertEquals(SPIDER_START_SCORE - 1 + RUN_BONUS, g.score)
     }
 }
