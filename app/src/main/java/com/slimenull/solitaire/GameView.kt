@@ -24,6 +24,7 @@ import com.slimenull.solitaire.game.FreeCellGame
 import com.slimenull.solitaire.game.KlondikeGame
 import com.slimenull.solitaire.game.SPADES
 import com.slimenull.solitaire.game.SpiderGame
+import com.slimenull.solitaire.game.Solvers
 import com.slimenull.solitaire.game.Hint
 import com.slimenull.solitaire.game.MoveResult
 import com.slimenull.solitaire.game.PileKind
@@ -190,6 +191,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
 
     fun startGame(g: CardGame, animateDeal: Boolean) {
         game = g
+        hintList = null
+        hintToken++
+        solving = false
         win = null
         hint = null
         hintIndex = 0
@@ -538,11 +542,61 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         return slot.mapValues { it.value * step }
     }
 
+    // ---- hints ----
+    /** Hints for the current position; cleared whenever the position changes. */
+    private var hintList: List<Hint>? = null
+    private var hintToken = 0
+    private var solving = false
+
+    private fun solverBudget(g: CardGame) = when (g) {
+        is SpiderGame -> if (g.variant == 4) 300 else 120_000
+        is KlondikeGame -> 150_000
+        is PyramidGame, is TriPeaksGame -> 300_000
+        else -> 0
+    }
+
+    /**
+     * First press on a position asks the solver (in the background) for a winning line from here and shows its
+     * next move; if no line exists the player is told to undo. Further presses cycle through other suggestions.
+     */
     fun showHint() {
         val g = game ?: return
-        if (isBusy || win != null) return
+        if (isBusy || win != null || solving) return
         clearSelection()
-        val hints = g.hints()
+        if (hintList != null) { presentHint(g); return }
+        val budget = solverBudget(g)
+        if (budget == 0) { hintList = heuristicHints(g, null); presentHint(g); return }
+        solving = true
+        val token = ++hintToken
+        val snapshot = g.serialize()
+        val moves = g.moves
+        postDelayed({ if (solving && hintToken == token) showToast(context.getString(R.string.thinking)) }, 300)
+        Thread {
+            val copy = CardGame.deserialize(snapshot)
+            val result = copy?.let { Solvers.solve(it, budget) }
+            post {
+                solving = false
+                if (hintToken != token || game !== g || g.moves != moves) return@post
+                if (toast?.first == context.getString(R.string.thinking)) toast = null
+                val first = result?.actions?.firstOrNull()
+                if (result == null) showToast(context.getString(R.string.no_win_line))
+                hintList = heuristicHints(g, first)
+                presentHint(g)
+            }
+        }.start()
+    }
+
+    /** Solver move first, then the planner/heuristic hints, then any legal move at all. */
+    private fun heuristicHints(g: CardGame, solverMove: Hint?): List<Hint> {
+        fun norm(h: Hint): Hint = if (h is Hint.Move && g.piles[h.from].kind != PileKind.TABLEAU) Hint.Move(h.from, g.piles[h.from].lastIndex, h.to) else h
+        var list = (listOfNotNull(solverMove?.let(::norm), g.smartHint()) + g.hints().filter { it !is Hint.Stock || g.canStock() || g.stockBlocked() })
+            .map { if (it is Hint.Move) Hint.Move(it.from, it.index, it.to) else it }.distinct()
+        if (list.isEmpty()) list = g.legalMoves()
+        return list
+    }
+
+    private fun presentHint(g: CardGame) {
+        val hints = hintList.orEmpty()
         if (hints.isEmpty()) {
             sound.play(Sfx.INVALID)
             listener?.onNoMoves()
@@ -685,6 +739,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val g = game ?: return
         hintIndex = 0
         hint = null
+        hintList = null
+        hintToken++
+        solving = false
         listener?.onGameChanged()
         val wait = max(0L, lockedUntil - SystemClock.uptimeMillis()) + 350
         if (g.isWon) {

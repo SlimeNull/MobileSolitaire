@@ -57,5 +57,6 @@ tasks.withType<Test>().configureEach {
     testLogging { showStandardStreams = true }
     // Deal generation runs only when asked for: ./gradlew :app:testDebugUnitTest --tests '*DealGenerator*' -PgenDeals=1
     systemProperty("genDeals", project.findProperty("genDeals")?.toString() ?: "")
+    systemProperty("measureModes", project.findProperty("measureModes")?.toString() ?: "")
     systemProperty("dealsDir", rootProject.file("app/src/main/assets/deals").absolutePath)
 }

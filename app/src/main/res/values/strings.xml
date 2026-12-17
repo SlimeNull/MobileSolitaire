@@ -94,4 +94,6 @@
     <string name="streak">Streak</string>
     <string name="no_record">No record</string>
     <string name="winnable_only">Winnable deals only</string>
+    <string name="thinking">Thinking…</string>
+    <string name="no_win_line">No winning line from here — try undoing a few moves</string>
 </resources>

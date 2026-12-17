@@ -137,7 +137,9 @@ class SpiderGame(suits: Int, seed: Long) : CardGame(GameType.SPIDER, suits, seed
         return sorted
     }
 
-    override fun isStuck() = !isWon && stockPile.isEmpty() && hints().isEmpty()
+    override fun smartHint(): Hint? = SpiderPlanner(this).choose()?.takeIf { it !is Hint.Stock || canStock() }
+
+    override fun isStuck() = !isWon && stockPile.isEmpty() && legalMoves().isEmpty()
 
     override fun bestTarget(from: Int, index: Int): Int? {
         val moving = cards[piles[from].cards[index]]

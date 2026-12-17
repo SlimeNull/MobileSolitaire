@@ -64,6 +64,7 @@ private class SpiderSolver(g: SpiderGame, private val limit: Int) {
         }
         val stock = g.stockPile.cards
         deals = Array(stock.size / 10) { k -> IntArray(10) { p -> stock[stock.size - 1 - (k * 10 + p)] } }
+        done = g.completedRuns
     }
 
     fun solve(): Solvers.Result? = if (dfs()) Solvers.Result(path.toList(), nodes) else null
@@ -196,7 +197,7 @@ private class SpiderBeamSolver(g: SpiderGame, private val beamWidth: Int) {
     init {
         val stock = g.stockPile.cards
         deals = Array(stock.size / 10) { k -> IntArray(10) { p -> stock[stock.size - 1 - (k * 10 + p)] } }
-        start = S(Array(10) { g.tableau[it].cards.toIntArray() }, IntArray(10) { p -> g.tableau[p].cards.count { !g.faceUp[it] } }, 0, 0, null)
+        start = S(Array(10) { g.tableau[it].cards.toIntArray() }, IntArray(10) { p -> g.tableau[p].cards.count { !g.faceUp[it] } }, 0, g.completedRuns, null)
     }
 
     fun solve(): Solvers.Result? {
@@ -343,10 +344,17 @@ private class KlondikeSolver(private val g: KlondikeGame, private val limit: Int
             sizes[p] = src.size
             down[p] = src.cards.count { !g.faceUp[it] }
         }
-        // Draw order: the engine takes from the end of the stock list.
+        for (f in 0 until 4) {
+            val fp = g.foundations[f]
+            if (fp.isNotEmpty()) { foundSuit[f] = suit[fp.top]; foundTop[f] = fp.size }
+        }
+        // Talon in draw order: waste (bottom to top, the first w entries) followed by the stock as it will be drawn.
+        val waste = g.waste.cards
         val stock = g.stockPile.cards
-        for (i in stock.indices) talon[i] = stock[stock.size - 1 - i]
-        tn = stock.size
+        for (i in waste.indices) talon[i] = waste[i]
+        for (i in stock.indices) talon[waste.size + i] = stock[stock.size - 1 - i]
+        tn = waste.size + stock.size
+        w = waste.size
     }
 
     fun solve(): Solvers.Result? = if (dfs()) Solvers.Result(path.toList(), nodes) else null
@@ -518,14 +526,20 @@ private class KlondikeSolver(private val g: KlondikeGame, private val limit: Int
 
 private class PyramidSolver(private val g: PyramidGame, private val limit: Int) {
     private val shape = g.shape
-    private val board = IntArray(28) { g.board[it].top }
+    private val board = IntArray(28) { if (g.board[it].isEmpty()) -1 else g.board[it].top }
     private val rank = IntArray(52) { g.card(it).rank }
-    private val talonCards: IntArray = g.stockPile.cards.reversed().toIntArray() // draw order
+    /** Waste (bottom to top) followed by the stock in draw order. */
+    private val talonCards: IntArray = (g.waste.cards + g.stockPile.cards.reversed()).toIntArray()
     private val failed = HashSet<Long>()
     private var nodes = 0
     private val path = ArrayList<Hint>()
 
-    fun solve(): Solvers.Result? = if (dfs(0, 0L, 0, 0)) Solvers.Result(path.toList(), nodes) else null
+    fun solve(): Solvers.Result? {
+        var mask = 0
+        for (i in 0 until 28) if (board[i] < 0) mask = mask or (1 shl i)
+        val passes = PyramidGame.MAX_RECYCLES - g.recyclesLeft
+        return if (dfs(mask, 0L, g.waste.size, passes)) Solvers.Result(path.toList(), nodes) else null
+    }
 
     /** Indices into [talonCards] still in play, in order; derived from the removed mask. */
     private fun talonList(tRemoved: Long): IntArray = (0 until talonCards.size).filter { (tRemoved shr it) and 1L == 0L }.toIntArray()
@@ -587,14 +601,18 @@ private class PyramidSolver(private val g: PyramidGame, private val limit: Int) 
 
 private class TriPeaksSolver(private val g: TriPeaksGame, private val limit: Int) {
     private val shape = g.shape
-    private val board = IntArray(28) { g.board[it].top }
+    private val board = IntArray(28) { if (g.board[it].isEmpty()) -1 else g.board[it].top }
     private val rank = IntArray(52) { g.card(it).rank }
     private val stock: IntArray = g.stockPile.cards.reversed().toIntArray()
     private val failed = HashSet<Long>()
     private var nodes = 0
     private val path = ArrayList<Hint>()
 
-    fun solve(): Solvers.Result? = if (dfs(0, 0, g.waste.top)) Solvers.Result(path.toList(), nodes) else null
+    fun solve(): Solvers.Result? {
+        var mask = 0
+        for (i in 0 until 28) if (board[i] < 0) mask = mask or (1 shl i)
+        return if (dfs(mask, 0, g.waste.top)) Solvers.Result(path.toList(), nodes) else null
+    }
 
     private fun exposed(mask: Int, i: Int) = (mask shr i) and 1 == 0 && shape.covers[i].all { (mask shr it) and 1 == 1 }
 

@@ -5,8 +5,9 @@ import com.slimenull.solitaire.game.GameType
 import kotlin.random.Random
 
 /**
- * Chooses deal seeds. With "winnable deals only" on, seeds come from the solver-verified lists in
- * assets/deals (generated offline by DealGeneratorTest); FreeCell skips the known unsolvable deal numbers.
+ * Chooses deal seeds. With "winnable deals only" on, seeds come from the vetted lists in assets/deals
+ * (generated offline by DealGeneratorTest: deals that simulated ordinary play wins, or that a solver wins along
+ * a clear line). Without a list, FreeCell still skips the known unsolvable deal numbers.
  */
 object DealBook {
     /** The only unsolvable FreeCell deals among #1–#1,000,000. */
@@ -25,13 +26,13 @@ object DealBook {
 
     fun pick(context: Context, prefs: Prefs, type: GameType, variant: Int): Long {
         val winnable = prefs.winnableOnly
-        if (type == GameType.FREECELL) {
+        val key = type.statsKey(variant)
+        if (type == GameType.FREECELL && (!winnable || seeds(context, key).isEmpty())) {
             while (true) {
                 val s = Random.nextLong(1, 1_000_001)
                 if (!winnable || s !in FREECELL_UNSOLVABLE) return s
             }
         }
-        val key = type.statsKey(variant)
         val list = if (winnable) seeds(context, key) else LongArray(0)
         if (list.isEmpty()) return Random.nextLong(1, 1_000_000_000)
         // Avoid repeating any of the most recent deals of this mode.

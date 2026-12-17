@@ -15,13 +15,18 @@ drag and drop, unlimited undo, hints with ghost previews, "no more moves" detect
 celebrations, synthesized sound effects, haptics, per-game saved games, per-game/per-mode statistics, themes and
 card backs, English and Chinese UI. The timer pauses whenever the app is in the background, loses focus, or a menu is open.
 
-## Winnable deals
+## Winnable deals and hints
 
-With "Winnable deals only" (on by default) new games draw from solver-verified seed lists in
-`app/src/main/assets/deals/`. Each seed was solved by a full-information solver (`game/Solvers.kt`:
-depth-first search for Spider 1/2 suits, Klondike, Pyramid and TriPeaks, beam search for 4-suit Spider) and the
-solution was replayed through the real engine to confirm a win. FreeCell skips the eight unsolvable deals
-among #1–#1,000,000. Regenerate the lists with:
+With "Winnable deals only" (on by default) new games draw from vetted seed lists in `app/src/main/assets/deals/`,
+generated offline by `DealGeneratorTest`:
+
+- Klondike, FreeCell, Pyramid, TriPeaks and 1-suit Spider keep only deals that a simulated player — one who sees
+  just the face-up cards and follows the game's hints — wins in at least 30–40% of attempts.
+- 2- and 4-suit Spider keep deals a full-information solver wins within a small search budget (clear lines).
+
+Every kept deal is proven winnable by replaying a winning line through the real engine. The Hint button runs the
+solver from the current position in the background and suggests the next move of a winning line, or warns that
+the position can no longer be won. Regenerate the lists with:
 
 ```bash
 ./gradlew :app:testDebugUnitTest --tests '*DealGenerator*' -PgenDeals=all

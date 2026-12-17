@@ -108,7 +108,32 @@ abstract class CardGame(val type: GameType, val variant: Int, val seed: Long) {
     open val undoPenalty = 0
     /** False for games played purely by tapping (TriPeaks): a tap never selects. */
     open val usesSelection = true
-    open fun isStuck() = !isWon && hints().isEmpty()
+    open fun isStuck() = !isWon && hints().isEmpty() && legalMoves().isEmpty()
+
+    /** A stronger suggestion than [hints] when the game has a planner (Spider); shown first by the Hint button. */
+    open fun smartHint(): Hint? = null
+
+    /**
+     * Every legal action, including ones the hint engine considers pointless. Moving a whole pile into an
+     * empty pile is skipped because it never changes anything.
+     */
+    fun legalMoves(): List<Hint> {
+        val out = ArrayList<Hint>()
+        for (from in piles) {
+            if (from.isEmpty()) continue
+            for (idx in from.cards.indices) {
+                if (!canPick(from, idx)) continue
+                for (to in piles) {
+                    if (to === from || !canDrop(from, idx, to)) continue
+                    if (idx == 0 && to.isEmpty() && to.kind == from.kind) continue
+                    out.add(Hint.Move(from.id, idx, to.id))
+                }
+            }
+            if (canTap(from, from.lastIndex)) out.add(Hint.Tap(from.id))
+        }
+        if (canStock()) out.add(Hint.Stock)
+        return out
+    }
     open fun canAutoComplete() = false
     open fun autoCompleteMove(): Hint.Move? = null
     open fun winBonus(seconds: Long) = 0

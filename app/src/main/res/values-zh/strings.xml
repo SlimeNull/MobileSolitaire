@@ -94,4 +94,6 @@
     <string name="streak">连击</string>
     <string name="no_record">无记录</string>
     <string name="winnable_only">只发可解牌局</string>
+    <string name="thinking">正在计算提示…</string>
+    <string name="no_win_line">当前局面找不到获胜路线，建议撤销几步</string>
 </resources>
