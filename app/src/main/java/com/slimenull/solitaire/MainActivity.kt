@@ -447,7 +447,7 @@ class MainActivity : Activity(), GameView.Listener {
         col.addSpaced(text(getString(R.string.hub_tagline), 13f, color = Palette.MUTED), 6, -2)
         col.addSpaced(smallCaps(getString(R.string.select_game), 10f), 14, -2)
         hubTiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(hubTiles, LinearLayout.LayoutParams(-2, 0, 1f).apply { topMargin = 8.dp() })
+        col.addView(hubTiles, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 8.dp() })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         continueBtn = button("", primary = true) {
             prefs.lastType?.let { name -> GameType.entries.firstOrNull { it.name == name }?.let { openGame(it) } }
@@ -458,6 +458,12 @@ class MainActivity : Activity(), GameView.Listener {
         actions.addView(button(getString(R.string.how_to_play)) { showRules(lastPlayedType()) }, LinearLayout.LayoutParams(-2, 42.dp()))
         col.addView(actions, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14.dp() })
         root.addView(col, FrameLayout.LayoutParams(-2, -1))
+        // Content takes the left ~62% so it never runs into the card fan on narrower screens.
+        root.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+            val target = ((r - l - v.paddingLeft - v.paddingRight) * 0.62f).toInt()
+            val lp = col.layoutParams
+            if (lp.width != target) { lp.width = target; col.post { col.layoutParams = lp } }
+        }
         return root
     }
 
@@ -506,16 +512,19 @@ class MainActivity : Activity(), GameView.Listener {
             val saved = loadSaved(t)
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(12.dp(), 10.dp(), 12.dp(), 10.dp())
+                setPadding(10.dp(), 10.dp(), 10.dp(), 10.dp())
                 glass(this, saved != null)
                 addView(SuitIcons(this@MainActivity, suitsFor(t), alignEnd = true, sizeDp = 14), LinearLayout.LayoutParams(-1, -2))
-                addView(text(gameName(t), 17f, bold = true, color = Palette.IVORY).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 2.dp() })
+                addView(text(gameName(t), 17f, bold = true, color = Palette.IVORY).apply {
+                    maxLines = 1
+                    setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }, LinearLayout.LayoutParams(-1, 24.dp()).apply { topMargin = 2.dp() })
                 val sub = if (saved != null) {
                     if (t.variants.size > 1) variantName(t, saved.variant) else getString(R.string.in_progress)
                 } else {
                     val st = t.variants.map { prefs.stats(t.statsKey(it)) }
                     val played = st.sumOf { it.played }; val won = st.sumOf { it.won }
-                    getString(R.string.win_rate_short, "${if (played == 0) 0 else won * 100 / played}%")
+                    if (played == 0) getString(R.string.no_record) else getString(R.string.win_rate_short, "${won * 100 / played}%")
                 }
                 addView(smallCaps(sub, 8.5f, spacing = 0.16f).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 2.dp() })
                 addView(View(this@MainActivity), LinearLayout.LayoutParams(1, 0, 1f))
@@ -525,13 +534,14 @@ class MainActivity : Activity(), GameView.Listener {
                 setOnClickListener { sound.play(Sfx.CLICK); openGame(t) }
             }
             pressable(tile)
-            hubTiles.addView(tile, LinearLayout.LayoutParams(100.dp(), -1).apply { if (i > 0) marginStart = 8.dp() })
+            hubTiles.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = 8.dp() })
         }
         val last = prefs.lastType?.let { n -> GameType.entries.firstOrNull { it.name == n } }
         if (last != null && loadSaved(last) != null) {
             continueBtn.visibility = View.VISIBLE
             continueBtn.text = "›  " + getString(R.string.continue_game).uppercase() + " · " + gameName(last)
         } else continueBtn.visibility = View.GONE
+        silence(hub)
     }
 
     private fun showHub() {
@@ -581,11 +591,23 @@ class MainActivity : Activity(), GameView.Listener {
         root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         overlayHost.addView(root, FrameLayout.LayoutParams(-1, -1))
         overlays.add(Overlay(root, panel, cancellable))
+        silence(root)
         root.alpha = 0f
         root.animate().alpha(1f).setDuration(180).start()
         panel.scaleX = 0.9f; panel.scaleY = 0.9f
-        panel.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(OvershootInterpolator(1.4f)).start()
+        // Once measured, shrink panels that would not fit (small or zoomed displays) instead of filling the screen.
+        panel.post {
+            val maxW = root.width * 0.94f; val maxH = root.height * 0.92f
+            val fit = minOf(1f, maxW / panel.width.coerceAtLeast(1), maxH / panel.height.coerceAtLeast(1))
+            panel.animate().scaleX(fit).scaleY(fit).setDuration(320).setInterpolator(OvershootInterpolator(1.4f)).start()
+        }
         updateTimer()
+    }
+
+    /** Turns off the framework click sound on every view; the game plays its own sounds. */
+    private fun silence(v: View) {
+        v.isSoundEffectsEnabled = false
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) silence(v.getChildAt(i))
     }
 
     private fun closeOverlay() {
@@ -701,7 +723,7 @@ class MainActivity : Activity(), GameView.Listener {
                 val sub = variantSub(t, v)
                 addView(text(if (t.variants.size > 1 && t == GameType.SPIDER) sub else variantName(t, v), 20f, bold = true), LinearLayout.LayoutParams(-1, -2))
                 addView(smallCaps(if (t == GameType.SPIDER) variantName(t, v) else sub.ifEmpty { gameName(t) }, 9f, spacing = 0.18f).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2))
-                addSpaced(text(getString(R.string.win_rate_short, "${st.winRate}%"), 11f, color = Palette.MUTED), 10)
+                addSpaced(text(if (st.played == 0) getString(R.string.no_record) else getString(R.string.win_rate_short, "${st.winRate}%"), 11f, color = Palette.MUTED), 10)
                 val best = if (st.bestTimeMs > 0) GameView.formatTime(st.bestTimeMs) else "—"
                 addView(text(getString(R.string.best, best), 11f, color = Palette.MUTED), LinearLayout.LayoutParams(-1, -2))
                 if (v == current) addSpaced(smallCaps("● " + getString(R.string.saved), 8.5f, color = Palette.GOLD_LIGHT, spacing = 0.2f), 6)
@@ -830,76 +852,81 @@ class MainActivity : Activity(), GameView.Listener {
         render()
         showOverlay(p)
         p.layoutParams = (p.layoutParams as FrameLayout.LayoutParams).apply {
-            width = 560.dp(); height = minOf(resources.displayMetrics.heightPixels - 24.dp(), 430.dp())
+            width = 560.dp(); height = (resources.displayMetrics.heightPixels * 0.86f).toInt().coerceAtMost(430.dp())
         }
     }
 
+    /** Compact two-column settings: switches on the left, table appearance on the right. */
     private fun showSettings() {
-        val p = panel(560)
+        val p = panel()
+        p.setPadding(22.dp(), 16.dp(), 22.dp(), 16.dp())
         p.addView(text(getString(R.string.settings), 20f, bold = true))
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val cols = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun toggle(label: Int, value: Boolean, set: (Boolean) -> Unit) {
             val sw = Switch(this).apply {
                 text = getString(label)
-                textSize = 15f
-                setTextColor(Color.WHITE)
+                textSize = 14f
+                setTextColor(Palette.IVORY)
                 isChecked = value
+                minHeight = 40.dp()
                 thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Palette.GOLD, 0xFFBBBBBB.toInt()))
                 trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(withAlpha(Palette.GOLD, 0x88), 0x55FFFFFF))
                 setOnCheckedChangeListener { _, v -> set(v); applySettings(); sound.play(Sfx.CLICK) }
             }
-            body.addSpaced(sw, 6)
+            left.addView(sw, LinearLayout.LayoutParams(-1, -2))
         }
         toggle(R.string.sound_effects, prefs.sound) { prefs.sound = it }
         toggle(R.string.vibration, prefs.vibration) { prefs.vibration = it }
         toggle(R.string.show_timer, prefs.showHud) { prefs.showHud = it }
+        cols.addView(left, LinearLayout.LayoutParams(220.dp(), -2))
 
-        body.addSpaced(text(getString(R.string.background), 15f, bold = true), 16)
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        right.addView(smallCaps(getString(R.string.background), 10f))
         val themes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val themeViews = ArrayList<View>()
         THEMES.forEachIndexed { i, t ->
             val v = View(this).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(t.feltCenter, t.feltEdge)).apply {
-                    cornerRadius = 10 * dp
-                    setStroke(if (i == prefs.theme) 3.dp() else 1.dp(), if (i == prefs.theme) Palette.GOLD else 0x55FFFFFF)
+                    cornerRadius = 8 * dp
+                    setStroke(if (i == prefs.theme) 2.dp() else 1.dp(), if (i == prefs.theme) Palette.GOLD else 0x55FFFFFF)
                 }
                 setOnClickListener {
                     prefs.theme = i; applySettings(); sound.play(Sfx.CLICK)
-                    themeViews.forEachIndexed { k, tv -> (tv.background as GradientDrawable).setStroke(if (k == i) 3.dp() else 1.dp(), if (k == i) Palette.GOLD else 0x55FFFFFF) }
+                    themeViews.forEachIndexed { k, tv -> (tv.background as GradientDrawable).setStroke(if (k == i) 2.dp() else 1.dp(), if (k == i) Palette.GOLD else 0x55FFFFFF) }
                 }
             }
             themeViews.add(v)
-            themes.addView(v, LinearLayout.LayoutParams(64.dp(), 44.dp()).apply { marginEnd = 10.dp() })
+            themes.addView(v, LinearLayout.LayoutParams(48.dp(), 32.dp()).apply { marginEnd = 8.dp() })
         }
-        body.addSpaced(themes, 8, -2)
+        right.addSpaced(themes, 6, -2)
 
-        body.addSpaced(text(getString(R.string.card_back), 15f, bold = true), 16)
+        right.addSpaced(smallCaps(getString(R.string.card_back), 10f), 12)
         val backs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val backViews = ArrayList<ImageView>()
         val previewRenderer = CardRenderer()
         BACKS.indices.forEach { i ->
             val iv = ImageView(this).apply {
-                setImageBitmap(previewRenderer.renderBackPreview(i, 46.dp(), 64.dp()))
-                setPadding(3.dp(), 3.dp(), 3.dp(), 3.dp())
-                background = GradientDrawable().apply { cornerRadius = 8 * dp; setStroke(3.dp(), if (i == prefs.back) Palette.GOLD else Color.TRANSPARENT) }
+                setImageBitmap(previewRenderer.renderBackPreview(i, 34.dp(), 48.dp()))
+                setPadding(2.dp(), 2.dp(), 2.dp(), 2.dp())
+                background = GradientDrawable().apply { cornerRadius = 6 * dp; setStroke(2.dp(), if (i == prefs.back) Palette.GOLD else Color.TRANSPARENT) }
                 setOnClickListener {
                     prefs.back = i; applySettings(); sound.play(Sfx.FLIP)
-                    backViews.forEachIndexed { k, bv -> (bv.background as GradientDrawable).setStroke(3.dp(), if (k == i) Palette.GOLD else Color.TRANSPARENT) }
+                    backViews.forEachIndexed { k, bv -> (bv.background as GradientDrawable).setStroke(2.dp(), if (k == i) Palette.GOLD else Color.TRANSPARENT) }
                     if (hubVisible) refreshHub()
                 }
             }
             backViews.add(iv)
-            backs.addView(iv, LinearLayout.LayoutParams(52.dp(), 70.dp()).apply { marginEnd = 10.dp() })
+            backs.addView(iv, LinearLayout.LayoutParams(38.dp(), 52.dp()).apply { marginEnd = 8.dp() })
         }
-        body.addSpaced(backs, 8, -2)
+        right.addSpaced(backs, 6, -2)
+        cols.addView(right, LinearLayout.LayoutParams(-2, -2).apply { marginStart = 24.dp() })
 
-        p.addSpaced(ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }, 8)
-        (p.getChildAt(1).layoutParams as LinearLayout.LayoutParams).apply { height = 0; weight = 1f }
-        p.addSpaced(buttonRow(button(getString(R.string.close), primary = true) { closeOverlay() }), 14)
+        p.addSpaced(cols, 8, -2)
+        val close = button(getString(R.string.close), primary = true) { closeOverlay() }
+        p.addView(close, LinearLayout.LayoutParams(140.dp(), 40.dp()).apply { topMargin = 14.dp(); gravity = Gravity.END })
         showOverlay(p)
-        p.layoutParams = (p.layoutParams as FrameLayout.LayoutParams).apply {
-            width = 460.dp(); height = minOf(resources.displayMetrics.heightPixels - 40.dp(), 520.dp())
-        }
     }
 
     private fun chipRow(initial: GameType, onSelect: (GameType) -> Unit): HorizontalScrollView {
@@ -940,7 +967,7 @@ class MainActivity : Activity(), GameView.Listener {
         p.addSpaced(buttonRow(button(getString(R.string.close), primary = true) { closeOverlay() }), 14)
         showOverlay(p)
         p.layoutParams = (p.layoutParams as FrameLayout.LayoutParams).apply {
-            width = 620.dp(); height = resources.displayMetrics.heightPixels - 40.dp()
+            width = 620.dp(); height = (resources.displayMetrics.heightPixels * 0.86f).toInt().coerceAtMost(420.dp())
         }
     }
 

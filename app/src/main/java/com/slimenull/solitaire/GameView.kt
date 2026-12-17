@@ -1088,15 +1088,17 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         return best?.id
     }
 
-    /** Pile whose slot (or column, for tableau piles) contains the point. */
-    private fun pileAt(x: Float, y: Float): Int? {
+    /**
+     * Empty pile whose slot outline contains the point. Non-empty piles are only targeted by tapping one of
+     * their cards, so a tap on bare felt never counts as a destination.
+     */
+    private fun emptySlotAt(x: Float, y: Float): Int? {
         val g = game ?: return null
         val lay = layout ?: return null
         for (p in g.piles) {
+            if (p.isNotEmpty() || p.kind == PileKind.BOARD) continue
             val geo = lay.geoms[p.id]
-            val bottom = if (geo.fan == Fan.DOWN) geo.limitBottom else geo.y + ch
-            if (p.kind == PileKind.BOARD && p.isEmpty()) continue
-            if (x >= geo.x && x <= geo.x + cw && y >= geo.y && y <= bottom) return p.id
+            if (x >= geo.x && x <= geo.x + cw && y >= geo.y && y <= geo.y + ch) return p.id
         }
         return null
     }
@@ -1190,10 +1192,15 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun handleTap(g: CardGame, x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
         val hitId = cardAt(x, y)
-        val pileId = hitId?.let { cardPile[it] } ?: pileAt(x, y)
+        val pileId = hitId?.let { cardPile[it] } ?: emptySlotAt(x, y)
         val pile = pileId?.let { g.piles[it] }
         if (pile?.kind == PileKind.STOCK) { clearSelection(); doStock(); return }
 
+        if (selPile >= 0 && pile == null) {
+            // Tapping bare table just cancels the selection.
+            clearSelection()
+            return
+        }
         if (selPile >= 0) {
             val sp = selPile; val si = selIndex
             val selIds = g.piles[sp].cards.subList(si, g.piles[sp].size).toList()

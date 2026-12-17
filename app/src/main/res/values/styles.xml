@@ -7,6 +7,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">@color/accent</item>
+        <item name="android:soundEffectsEnabled">false</item>
     </style>
     <color name="felt_dark">#071E19</color>
     <color name="accent">#FFC83D</color>

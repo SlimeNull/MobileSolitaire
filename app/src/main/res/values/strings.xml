@@ -92,4 +92,5 @@
     <string name="free_cells">Cells</string>
     <string name="passes">Passes</string>
     <string name="streak">Streak</string>
+    <string name="no_record">No record</string>
 </resources>
