@@ -161,6 +161,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         var shakeStart = 0L
         var dragging = false
         var hidden = false
+        /** True while the card is changing piles (or returning from a drag): only those fly above the table. */
+        var travel = false
 
         fun update(now: Long) {
             if (dragging) return
@@ -200,7 +202,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         dragging = false
         lockedUntil = 0
         sprites = Array(g.cardCount) { Sprite(it) }
-        cardPile = IntArray(g.cardCount)
+        cardPile = IntArray(g.cardCount) { -1 }
         cardIndex = IntArray(g.cardCount)
         computeLayout()
         if (cw <= 0f || !animateDeal) {
@@ -324,6 +326,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val now = SystemClock.uptimeMillis()
         val n = g.cardCount
         val tx = FloatArray(n); val ty = FloatArray(n); val tz = IntArray(n); val tstrip = FloatArray(n)
+        val oldPile = cardPile.copyOf()
         for (p in g.piles) {
             val geo = lay.geoms[p.id]
             var d = 0f; var u = 0f
@@ -365,7 +368,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             if (instant) {
                 s.x = tx[id]; s.y = ty[id]; s.pin(); s.z = tz[id]; s.prevZ = tz[id]
                 s.idxFrom = indexScaleFor(tstrip[id]); s.idxTo = s.idxFrom
-                s.targetUp = up; s.faceFrom = up; s.flipping = false; s.dragging = false
+                s.targetUp = up; s.faceFrom = up; s.flipping = false; s.dragging = false; s.travel = false
                 continue
             }
             if (s.toX != tx[id] || s.toY != ty[id] || s.dragging) {
@@ -373,6 +376,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 val wasDragging = s.dragging
                 s.dragging = false
                 s.prevZ = if (wasDragging) 300000 else effectiveZ(s, now)
+                s.travel = wasDragging || oldPile[id] != cardPile[id]
                 s.fromX = s.x; s.fromY = s.y; s.toX = tx[id]; s.toY = ty[id]
                 s.start = now + delayOf(id)
                 val dist = hypot(s.toX - s.fromX, s.toY - s.fromY)
@@ -403,7 +407,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun effectiveZ(s: Sprite, now: Long): Int = when {
         s.dragging -> 300000 + s.z
         now < s.start -> s.prevZ
-        now < s.start + s.dur -> 100000 + s.z
+        now < s.start + s.dur && s.travel -> 100000 + s.z
         else -> s.z
     }
 
@@ -494,8 +498,44 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         sound.play(Sfx.UNDO)
         hint = null
         stuckReported = false
-        relayout()
+        val delays = departureSchedule(g)
+        relayout(delayOf = { delays[it] ?: 0L }, flipDelayOf = { delays[it] ?: 0L })
+        val last = delays.values.maxOrNull() ?: 0L
+        if (last > 0) lockedUntil = SystemClock.uptimeMillis() + last + 300
         afterChange()
+    }
+
+    /**
+     * Staggered start times for cards changing piles (used by undo), so stacks come apart and go back together
+     * in a physically sensible order: cards leave a pile top card first and land on a pile bottom card first.
+     * Cards that move as a block (same source, same destination, same relative order) travel together.
+     */
+    private fun departureSchedule(g: CardGame): Map<Int, Long> {
+        val n = g.cardCount
+        val newPile = IntArray(n); val newIdx = IntArray(n)
+        for (p in g.piles) p.cards.forEachIndexed { j, id -> newPile[id] = p.id; newIdx[id] = j }
+        val movers = (0 until n).filter { cardPile[it] >= 0 && cardPile[it] != newPile[it] }
+        if (movers.size < 2) return emptyMap()
+        val edges = ArrayList<Pair<Int, Int>>()
+        for (a in movers) for (b in movers) {
+            if (a == b) continue
+            val sameSrc = cardPile[a] == cardPile[b]
+            val sameDst = newPile[a] == newPile[b]
+            if (sameSrc && sameDst && (cardIndex[a] < cardIndex[b]) == (newIdx[a] < newIdx[b])) continue
+            if ((sameSrc && cardIndex[a] > cardIndex[b]) || (sameDst && newIdx[a] < newIdx[b])) edges.add(a to b)
+        }
+        val slot = HashMap<Int, Int>()
+        movers.forEach { slot[it] = 0 }
+        for (round in 0 until movers.size) {
+            var changed = false
+            for ((a, b) in edges) {
+                val v = slot.getValue(a) + 1
+                if (v > slot.getValue(b)) { slot[b] = v; changed = true }
+            }
+            if (!changed) break
+        }
+        val step = if (slot.values.max() > 8) 40L else 55L
+        return slot.mapValues { it.value * step }
     }
 
     fun showHint() {
@@ -1041,7 +1081,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 }
             }
         }
-        if (moving || scaleX < 1f) {
+        if ((moving && s.travel) || scaleX < 1f) {
             val sh = renderer.shadowBitmap()
             val lift = if (s.dragging) cw * 0.06f else cw * 0.03f
             canvas.save()

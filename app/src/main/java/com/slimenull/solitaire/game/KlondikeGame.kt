@@ -80,7 +80,7 @@ class KlondikeGame(draw: Int, seed: Long) : CardGame(GameType.KLONDIKE, draw, se
             waste.cards.clear()
             back.forEach { faceUp[it] = false; r.flipped.add(it) }
             stockPile.cards.addAll(back)
-            r.phase(back.reversed(), stagger = 8)
+            r.phase(back, stagger = 8)
             r.recycled = true
             state[0]++
             score = maxOf(0, score - if (variant == 1) 100 else 20)

@@ -110,6 +110,7 @@ class MainActivity : Activity(), GameView.Listener {
             !debuggable -> null
             intent.getBooleanExtra("nearWin", false) -> SpiderGame.nearWin()
             intent.getBooleanExtra("klondikeAuto", false) -> KlondikeGame.debugSolved()
+            intent.getBooleanExtra("spiderRun", false) -> SpiderGame.runTest()
             else -> null
         }
         if (debugGame != null) {

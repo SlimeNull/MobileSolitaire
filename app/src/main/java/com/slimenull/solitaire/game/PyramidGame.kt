@@ -99,7 +99,7 @@ class PyramidGame(seed: Long) : BoardGame(GameType.PYRAMID, seed) {
             waste.cards.clear()
             back.forEach { faceUp[it] = false; r.flipped.add(it) }
             stockPile.cards.addAll(back)
-            r.phase(back.reversed(), stagger = 10)
+            r.phase(back, stagger = 10)
             r.recycled = true
             state[0]++
         }

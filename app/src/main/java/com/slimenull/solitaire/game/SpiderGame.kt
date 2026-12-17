@@ -156,6 +156,26 @@ class SpiderGame(suits: Int, seed: Long) : CardGame(GameType.SPIDER, suits, seed
     }
 
     companion object {
+        /**
+         * Debug: one move (Ace onto the 2 in column 0) completes the first run but does not win; the other
+         * cards sit face down in columns 2–9 and ten remain in the stock, so undo and deals can be exercised.
+         */
+        fun runTest(): SpiderGame {
+            val g = CardGame.create(GameType.SPIDER, 1, 0) as SpiderGame
+            val rest = (13 until 104).toMutableList()
+            val stock = rest.takeLast(10); rest.removeAll(stock.toSet())
+            val cols = Array(8) { ArrayList<Int>() }
+            rest.forEachIndexed { i, id -> cols[i % 8].add(id) }
+            val sb = StringBuilder("$SPIDER_START_SCORE;0;0,0,0,0")
+            sb.append(';').append((12 downTo 1).joinToString(",") { (it * 2 + 1).toString() })
+            sb.append(";1")
+            for (c in cols) sb.append(';').append(c.mapIndexed { i, id -> (id * 2 + if (i == c.lastIndex) 1 else 0).toString() }.joinToString(","))
+            repeat(8) { sb.append(';') } // foundations
+            sb.append(';').append(stock.joinToString(",") { (it * 2).toString() })
+            CardGame.debugRestore(g, sb.toString())
+            return g
+        }
+
         /** Debug: seven runs done, one move (Ace onto the 2) finishes the game. */
         fun nearWin(): SpiderGame {
             val g = CardGame.create(GameType.SPIDER, 1, 0) as SpiderGame
