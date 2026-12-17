@@ -237,11 +237,26 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         invalidate()
     }
 
-    fun setSafeInsets(l: Int, t: Int, r: Int, b: Int) {
-        safe.set(l, t, r, b)
+    /**
+     * Display cutouts (punch-hole cameras). Rather than reserving the whole system inset strip, content is only
+     * pushed in where it would actually overlap a cutout's bounding box.
+     */
+    fun setCutouts(rects: List<Rect>, safeTop: Int, safeBottom: Int) {
+        cutouts.clear()
+        cutouts.addAll(rects.filter { !it.isEmpty })
+        safe.set(0, safeTop, 0, safeBottom)
         computeLayout()
         if (game != null) relayout(instant = true)
     }
+
+    private val cutouts = ArrayList<Rect>()
+
+    /** Distance from the left edge that must stay clear between [top] and [bottom]. */
+    private fun leftClear(top: Float, bottom: Float): Float =
+        cutouts.filter { it.right < width / 2 && it.top < bottom && it.bottom > top }.maxOfOrNull { it.right + 4 * dp } ?: 0f
+
+    private fun rightClear(top: Float, bottom: Float): Float =
+        cutouts.filter { it.left > width / 2 && it.top < bottom && it.bottom > top }.maxOfOrNull { width - it.left + 4 * dp } ?: 0f
 
     val isBusy get() = SystemClock.uptimeMillis() < lockedUntil || autoRunning
 
@@ -259,24 +274,39 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         if (width == 0 || height == 0) return
         val margin = 6 * dp
         barHeight = 40 * dp
-        val l = safe.left + margin
-        val r = width - safe.right - margin
         val top = safe.top + 2 * dp
         val bs = 32 * dp
         val bcy = top + barHeight / 2 - 1 * dp
+        val l = margin + leftClear(top, top + barHeight)
+        val r = width - margin - rightClear(top, top + barHeight)
         btnHome.rect.set(l + 4 * dp, bcy - bs / 2, l + 4 * dp + bs, bcy + bs / 2)
         btnMenu.rect.set(r - bs - 4 * dp, bcy - bs / 2, r - 4 * dp, bcy + bs / 2)
         btnUndo.rect.set(btnMenu.rect.left - bs - 10 * dp, bcy - bs / 2, btnMenu.rect.left - 10 * dp, bcy + bs / 2)
         btnHint.rect.set(btnUndo.rect.left - bs - 10 * dp, bcy - bs / 2, btnUndo.rect.left - 10 * dp, bcy + bs / 2)
-        area.set(l, top + barHeight + 1 * dp, r, height - safe.bottom - margin)
+        area.set(margin, top + barHeight + 1 * dp, width - margin, height - safe.bottom - margin)
+        val g = game
+        if (g != null) {
+            // Lay out on the full width; only if a pile would sit under a cutout, shrink that side and retry.
+            var lay = Layouts.compute(g, area)
+            repeat(3) {
+                var needL = 0f; var needR = 0f
+                for (geo in lay.geoms) {
+                    val bottom = if (geo.fan == Fan.DOWN) geo.limitBottom else geo.y + lay.ch
+                    needL = max(needL, leftClear(geo.y, bottom) - geo.x)
+                    needR = max(needR, geo.x + lay.cw - (width - rightClear(geo.y, bottom)))
+                }
+                if (needL <= 0f && needR <= 0f) return@repeat
+                area.left += max(0f, needL) * 2
+                area.right -= max(0f, needR) * 2
+                lay = Layouts.compute(g, area)
+            }
+            layout = lay
+            cw = lay.cw; ch = lay.ch
+            renderer.resize(cw.toInt(), ch.toInt(), backIndex)
+            slotPaint.strokeWidth = max(1.5f, cw * 0.012f)
+        }
         val aw = 170 * dp; val ah = 42 * dp
         btnAuto.rect.set(area.centerX() - aw / 2, area.bottom - ah - 8 * dp, area.centerX() + aw / 2, area.bottom - 8 * dp)
-        val g = game ?: return
-        val lay = Layouts.compute(g, area)
-        layout = lay
-        cw = lay.cw; ch = lay.ch
-        renderer.resize(cw.toInt(), ch.toInt(), backIndex)
-        slotPaint.strokeWidth = max(1.5f, cw * 0.012f)
         invalidate()
     }
 

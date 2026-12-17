@@ -15,6 +15,18 @@ drag and drop, unlimited undo, hints with ghost previews, "no more moves" detect
 celebrations, synthesized sound effects, haptics, per-game saved games, per-game/per-mode statistics, themes and
 card backs, English and Chinese UI. The timer pauses whenever the app is in the background, loses focus, or a menu is open.
 
+## Winnable deals
+
+With "Winnable deals only" (on by default) new games draw from solver-verified seed lists in
+`app/src/main/assets/deals/`. Each seed was solved by a full-information solver (`game/Solvers.kt`:
+depth-first search for Spider 1/2 suits, Klondike, Pyramid and TriPeaks, beam search for 4-suit Spider) and the
+solution was replayed through the real engine to confirm a win. FreeCell skips the eight unsolvable deals
+among #1–#1,000,000. Regenerate the lists with:
+
+```bash
+./gradlew :app:testDebugUnitTest --tests '*DealGenerator*' -PgenDeals=all
+```
+
 ## Build
 
 ```bash

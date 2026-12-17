@@ -34,6 +34,12 @@ class Prefs(context: Context) {
     var back: Int
         get() = sp.getInt("back", 0).coerceIn(0, BACKS.size - 1)
         set(v) = sp.edit().putInt("back", v).apply()
+    var winnableOnly: Boolean
+        get() = sp.getBoolean("winnableOnly", true)
+        set(v) = sp.edit().putBoolean("winnableOnly", v).apply()
+    fun recentDeals(key: String): List<Long> =
+        sp.getString("recent.$key", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+    fun setRecentDeals(key: String, seeds: List<Long>) = sp.edit().putString("recent.$key", seeds.joinToString(",")).apply()
     var lastType: String?
         get() = sp.getString("lastType", null)
         set(v) = sp.edit().putString("lastType", v).apply()

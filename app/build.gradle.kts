@@ -51,3 +51,11 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "4g"
+    testLogging { showStandardStreams = true }
+    // Deal generation runs only when asked for: ./gradlew :app:testDebugUnitTest --tests '*DealGenerator*' -PgenDeals=1
+    systemProperty("genDeals", project.findProperty("genDeals")?.toString() ?: "")
+    systemProperty("dealsDir", rootProject.file("app/src/main/assets/deals").absolutePath)
+}

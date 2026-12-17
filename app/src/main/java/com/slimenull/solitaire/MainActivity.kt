@@ -92,9 +92,12 @@ class MainActivity : Activity(), GameView.Listener {
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val c = insets.displayCutout
-            val l = c?.safeInsetLeft ?: 0; val t = c?.safeInsetTop ?: 0; val r = c?.safeInsetRight ?: 0; val b = c?.safeInsetBottom ?: 0
-            gameView.setSafeInsets(l, t, r, b)
-            hub.setPadding(l, t, r, b)
+            val rects = c?.boundingRects ?: emptyList()
+            gameView.setCutouts(rects, c?.safeInsetTop ?: 0, c?.safeInsetBottom ?: 0)
+            // The home backdrop runs edge to edge; only its content column keeps clear of a left-side hole.
+            val w = resources.displayMetrics.widthPixels
+            val holeLeft = rects.filter { !it.isEmpty && it.right < w / 2 }.maxOfOrNull { it.right } ?: 0
+            hubContent.setPadding(maxOf(36.dp(), holeLeft + 12.dp()), hubContent.paddingTop, hubContent.paddingRight, hubContent.paddingBottom)
             insets
         }
 
@@ -290,14 +293,13 @@ class MainActivity : Activity(), GameView.Listener {
         updateTimer()
     }
 
-    private fun startNewGame(t: GameType, variant: Int, seed: Long = randomSeed(t)) {
+    private fun startNewGame(t: GameType, variant: Int, seed: Long = DealBook.pick(this, prefs, t, variant)) {
         abandon(t)
         closeAllOverlays()
         hideHub()
         playGame(CardGame.create(t, variant, seed), animate = true)
     }
 
-    private fun randomSeed(t: GameType) = if (t == GameType.FREECELL) Random.nextLong(1, 1_000_000) else Random.nextLong(1, 1_000_000_000)
 
     /** A started-but-unfinished game of this type that gets replaced breaks the winning streak. */
     private fun abandon(t: GameType) {
@@ -453,10 +455,15 @@ class MainActivity : Activity(), GameView.Listener {
             prefs.lastType?.let { name -> GameType.entries.firstOrNull { it.name == name }?.let { openGame(it) } }
         }.apply { setPadding(26.dp(), 8.dp(), 26.dp(), 8.dp()) }
         actions.addView(continueBtn, LinearLayout.LayoutParams(-2, 46.dp()).apply { marginEnd = 10.dp() })
-        actions.addView(button(getString(R.string.statistics)) { showStats(lastPlayedType()) }, LinearLayout.LayoutParams(-2, 42.dp()).apply { marginEnd = 8.dp() })
-        actions.addView(button(getString(R.string.settings)) { showSettings() }, LinearLayout.LayoutParams(-2, 42.dp()).apply { marginEnd = 8.dp() })
-        actions.addView(button(getString(R.string.how_to_play)) { showRules(lastPlayedType()) }, LinearLayout.LayoutParams(-2, 42.dp()))
-        col.addView(actions, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14.dp() })
+        // Secondary buttons share whatever width is left; their labels shrink rather than get cut off.
+        fun secondary(label: Int, action: () -> Unit) = button(getString(label), onClick = action).apply {
+            setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
+            setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        actions.addView(secondary(R.string.statistics) { showStats(lastPlayedType()) }, LinearLayout.LayoutParams(0, 42.dp(), 1f).apply { marginEnd = 8.dp() })
+        actions.addView(secondary(R.string.settings) { showSettings() }, LinearLayout.LayoutParams(0, 42.dp(), 1f).apply { marginEnd = 8.dp() })
+        actions.addView(secondary(R.string.how_to_play) { showRules(lastPlayedType()) }, LinearLayout.LayoutParams(0, 42.dp(), 1f))
+        col.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14.dp() })
         root.addView(col, FrameLayout.LayoutParams(-2, -1))
         // Content takes the left ~62% so it never runs into the card fan on narrower screens.
         root.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
@@ -880,6 +887,7 @@ class MainActivity : Activity(), GameView.Listener {
         toggle(R.string.sound_effects, prefs.sound) { prefs.sound = it }
         toggle(R.string.vibration, prefs.vibration) { prefs.vibration = it }
         toggle(R.string.show_timer, prefs.showHud) { prefs.showHud = it }
+        toggle(R.string.winnable_only, prefs.winnableOnly) { prefs.winnableOnly = it }
         cols.addView(left, LinearLayout.LayoutParams(220.dp(), -2))
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
