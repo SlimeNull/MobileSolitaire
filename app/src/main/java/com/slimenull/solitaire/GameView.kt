@@ -1059,7 +1059,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val tw = textPaint.measureText(text)
         val cx = area.centerX()
         val cy = area.bottom - 30 * dp - (1 - a) * 10 * dp
-        fxPaint.color = Color.argb((225 * a).toInt(), 10, 24, 20)
+        fxPaint.color = withAlpha(THEMES[themeIndex].toast, (230 * a).toInt())
         val pad = 16 * dp
         canvas.drawRoundRect(cx - tw / 2 - pad, cy - 22 * dp, cx + tw / 2 + pad, cy + 12 * dp, 17 * dp, 17 * dp, fxPaint)
         dividerPaint.style = Paint.Style.STROKE

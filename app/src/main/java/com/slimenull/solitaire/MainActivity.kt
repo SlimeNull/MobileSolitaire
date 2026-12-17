@@ -180,7 +180,10 @@ class MainActivity : Activity(), GameView.Listener {
         gameView.showHud = prefs.showHud
         gameView.themeIndex = prefs.theme
         gameView.backIndex = prefs.back
-        if (::backdrop.isInitialized) backdrop.themeIndex = prefs.theme
+        if (::backdrop.isInitialized) {
+            backdrop.themeIndex = prefs.theme
+            applyThemeToUi()
+        }
     }
 
     // =====================================================================================
@@ -380,12 +383,35 @@ class MainActivity : Activity(), GameView.Listener {
     private lateinit var hubContent: LinearLayout
     private lateinit var continueBtn: TextView
 
-    /** Serif title filled with a vertical gold gradient and a soft glow. */
+    /** Serif title filled with a vertical gold gradient over a pre-blurred gold glow. */
     private inner class GoldTitle(context: Context) : TextView(context) {
+        private var glow: android.graphics.Bitmap? = null
+
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            paint.shader = android.graphics.LinearGradient(0f, h * 0.15f, 0f, h * 0.85f,
-                intArrayOf(0xFFFFF6DA.toInt(), 0xFFF0D28A.toInt(), 0xFFC4903C.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+            val top = totalPaddingTop.toFloat(); val bottom = (h - totalPaddingBottom).toFloat()
+            paint.shader = android.graphics.LinearGradient(0f, top, 0f, bottom,
+                intArrayOf(0xFFFFF4CC.toInt(), 0xFFF0CB6A.toInt(), 0xFFB98230.toInt()), floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            glow?.recycle()
+            if (w <= 0 || h <= 0) return
+            // Blur on a software bitmap so the glow fades to full transparency (no box edges).
+            glow = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { bmp ->
+                val p = android.text.TextPaint(paint).apply {
+                    shader = null
+                    color = withAlpha(Palette.GOLD, 150)
+                    maskFilter = android.graphics.BlurMaskFilter(16 * dp, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                }
+                post {
+                    val l = layout ?: return@post
+                    android.graphics.Canvas(bmp).drawText(text.toString(), totalPaddingLeft + l.getLineLeft(0), totalPaddingTop + l.getLineBaseline(0).toFloat(), p)
+                    invalidate()
+                }
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            glow?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+            super.onDraw(canvas)
         }
     }
 
@@ -407,26 +433,16 @@ class MainActivity : Activity(), GameView.Listener {
         root.isClickable = true
         backdrop = HubBackdrop(this)
         root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36.dp(), 16.dp(), 0, 14.dp()) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36.dp(), 16.dp(), 0, 14.dp()); clipToPadding = false; clipChildren = false }
         hubContent = col
         col.addView(smallCaps("♠  " + getString(R.string.brand), 10f, spacing = 0.32f))
-        // Title: a blurred gold copy underneath gives the glow, the gradient copy sits on top.
-        val titleBox = FrameLayout(this)
-        fun titleView(glow: Boolean) = (if (glow) TextView(this) else GoldTitle(this)).apply {
+        col.addView(GoldTitle(this).apply {
             text = getString(R.string.hub_title)
             textSize = 50f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             includeFontPadding = false
-            setPadding(28.dp(), 28.dp(), 28.dp(), 24.dp())
-            if (glow) {
-                setTextColor(withAlpha(Palette.GOLD, 120))
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                paint.maskFilter = android.graphics.BlurMaskFilter(14 * dp, android.graphics.BlurMaskFilter.Blur.NORMAL)
-            }
-        }
-        titleBox.addView(titleView(true))
-        titleBox.addView(titleView(false))
-        col.addView(titleBox, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (-28).dp(); topMargin = (-24).dp(); bottomMargin = (-22).dp() })
+            setPadding(28.dp(), 26.dp(), 28.dp(), 22.dp())
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (-28).dp(); topMargin = (-22).dp(); bottomMargin = (-20).dp() })
         col.addView(smallCaps(getString(R.string.hub_collection), 12f, spacing = 0.6f))
         col.addSpaced(text(getString(R.string.hub_tagline), 13f, color = Palette.MUTED), 6, -2)
         col.addSpaced(smallCaps(getString(R.string.select_game), 10f), 14, -2)
@@ -455,11 +471,33 @@ class MainActivity : Activity(), GameView.Listener {
         GameType.TRIPEAKS -> listOf(CLUBS, DIAMONDS)
     }
 
+    private val theme get() = THEMES[prefs.theme]
+
     private fun glassTile(highlight: Boolean) = GradientDrawable().apply {
         cornerRadius = 14 * dp
-        colors = intArrayOf(0xCC12302A.toInt(), 0xCC07160F.toInt())
+        colors = intArrayOf(theme.tileTop, theme.tileBottom)
         orientation = GradientDrawable.Orientation.TOP_BOTTOM
         if (highlight) setStroke((1.5f * dp).toInt(), Palette.GOLD) else setStroke(1.dp(), withAlpha(Palette.GOLD, 70))
+    }
+
+    private fun glass(v: View, highlight: Boolean) {
+        v.tag = if (highlight) TAG_GLASS_ON else TAG_GLASS
+        v.background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD, 60)), glassTile(highlight), null)
+    }
+
+    /** Re-tints every themed surface currently on screen after the background colour changes. */
+    private fun applyThemeToUi() {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(theme.feltEdge))
+        fun walk(v: View) {
+            when (v.tag) {
+                TAG_PANEL -> v.background = panelBackground()
+                TAG_GLASS -> glass(v, false)
+                TAG_GLASS_ON -> glass(v, true)
+            }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(overlayHost)
+        walk(hub)
     }
 
     private fun refreshHub() {
@@ -469,7 +507,7 @@ class MainActivity : Activity(), GameView.Listener {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(12.dp(), 10.dp(), 12.dp(), 10.dp())
-                background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD, 60)), glassTile(saved != null), null)
+                glass(this, saved != null)
                 addView(SuitIcons(this@MainActivity, suitsFor(t), alignEnd = true, sizeDp = 14), LinearLayout.LayoutParams(-1, -2))
                 addView(text(gameName(t), 17f, bold = true, color = Palette.IVORY).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 2.dp() })
                 val sub = if (saved != null) {
@@ -566,7 +604,7 @@ class MainActivity : Activity(), GameView.Listener {
 
     private fun panelBackground() = GradientDrawable().apply {
         cornerRadius = 20 * dp
-        colors = intArrayOf(Palette.PANEL_TOP, Palette.PANEL_BOTTOM)
+        colors = intArrayOf(theme.panelTop, theme.panelBottom)
         orientation = GradientDrawable.Orientation.TOP_BOTTOM
         setStroke(1.dp(), withAlpha(Palette.GOLD, 120))
     }
@@ -584,6 +622,7 @@ class MainActivity : Activity(), GameView.Listener {
     }.apply {
         orientation = LinearLayout.VERTICAL
         background = panelBackground()
+        tag = TAG_PANEL
         setPadding(24.dp(), 20.dp(), 24.dp(), 20.dp())
         elevation = 16 * dp
     }
@@ -657,11 +696,11 @@ class MainActivity : Activity(), GameView.Listener {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
-                background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD, 60)), glassTile(v == current), null)
+                glass(this, v == current)
                 addView(SuitIcons(this@MainActivity, icons, alignEnd = true, sizeDp = 16), LinearLayout.LayoutParams(-1, -2))
                 val sub = variantSub(t, v)
                 addView(text(if (t.variants.size > 1 && t == GameType.SPIDER) sub else variantName(t, v), 20f, bold = true), LinearLayout.LayoutParams(-1, -2))
-                addView(smallCaps(if (t == GameType.SPIDER) variantName(t, v) else sub.ifEmpty { gameName(t) }, 9f, spacing = 0.18f).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2))
+                addView(smallCaps(if (t == GameType.SPIDER) variantName(t, v) else sub.ifEmpty { gameName(t) }, 9f, spacing = 0.18f).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2))
                 addSpaced(text(getString(R.string.win_rate_short, "${st.winRate}%"), 11f, color = Palette.MUTED), 10)
                 val best = if (st.bestTimeMs > 0) GameView.formatTime(st.bestTimeMs) else "—"
                 addView(text(getString(R.string.best, best), 11f, color = Palette.MUTED), LinearLayout.LayoutParams(-1, -2))
@@ -950,5 +989,11 @@ class MainActivity : Activity(), GameView.Listener {
         ), 20)
         showOverlay(p, cancellable = false, dim = 0x55000000)
         p.layoutParams = (p.layoutParams as FrameLayout.LayoutParams).apply { width = 440.dp() }
+    }
+
+    companion object {
+        private const val TAG_PANEL = "panel"
+        private const val TAG_GLASS = "glass"
+        private const val TAG_GLASS_ON = "glass-on"
     }
 }

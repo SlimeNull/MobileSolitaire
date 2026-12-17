@@ -86,15 +86,29 @@ object Palette {
     const val GOLD_DARK = 0xFFA9823A.toInt()
     const val IVORY = 0xFFFAF5E8.toInt()
     const val IVORY_SHADE = 0xFFEEE4CC.toInt()
-    const val CARD_EDGE = 0xFFC9B88E.toInt()
+    /** Card faces: near-white with only a faint warm cast. */
+    const val CARD_FACE = 0xFFFFFEFB.toInt()
+    const val CARD_FACE_SHADE = 0xFFF3F1EC.toInt()
+    const val CARD_EDGE = 0xFFCFC8B8.toInt()
     const val RED = 0xFFBE2338.toInt()
     const val INK = 0xFF19223A.toInt()
-    const val PANEL_TOP = 0xF2132E27.toInt()
-    const val PANEL_BOTTOM = 0xF20A1A16.toInt()
     const val MUTED = 0xB3E9DFC4.toInt()
 }
 
-class Theme(val name: String, val feltCenter: Int, val feltEdge: Int)
+/** Blend [a] towards [b] by [t] (0..1), keeping full opacity. */
+fun mixColor(a: Int, b: Int, t: Float): Int {
+    fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - t) + ((b shr shift) and 0xFF) * t).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+}
+
+/** A table colour scheme; menus, tiles and toasts derive their tints from the felt so everything matches. */
+class Theme(val name: String, val feltCenter: Int, val feltEdge: Int) {
+    val panelTop = withAlpha(mixColor(feltCenter, 0xFF000000.toInt(), 0.45f), 0xF2)
+    val panelBottom = withAlpha(mixColor(feltEdge, 0xFF000000.toInt(), 0.25f), 0xF2)
+    val tileTop = withAlpha(mixColor(feltCenter, 0xFF000000.toInt(), 0.35f), 0xCC)
+    val tileBottom = withAlpha(mixColor(feltEdge, 0xFF000000.toInt(), 0.2f), 0xCC)
+    val toast = mixColor(feltEdge, 0xFF000000.toInt(), 0.3f)
+}
 class CardBack(val base: Int, val light: Int, val pattern: Int)
 
 val THEMES = listOf(
@@ -197,7 +211,7 @@ class CardRenderer {
         val c = Canvas(bmp)
         val rect = RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(0f, 0f, w * 0.3f, h, Palette.IVORY, Palette.IVORY_SHADE, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, w * 0.3f, h, Palette.CARD_FACE, Palette.CARD_FACE_SHADE, Shader.TileMode.CLAMP)
         c.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE

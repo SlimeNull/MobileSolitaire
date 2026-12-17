@@ -8,7 +8,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
-    <color name="felt_dark">#0E4A2C</color>
+    <color name="felt_dark">#071E19</color>
     <color name="accent">#FFC83D</color>
     <color name="icon_bg">#127A46</color>
 </resources>
