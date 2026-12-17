@@ -1280,6 +1280,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         for (p in g.piles) {
             if (p.isNotEmpty() || p.kind == PileKind.BOARD) continue
             val geo = lay.geoms[p.id]
+            // Only visible slots that can receive a move count; Spider's run slots (FIRST_EMPTY) are filled
+            // automatically and mostly undrawn, so tapping there is just tapping the table.
+            if (geo.slot == SlotStyle.NONE || geo.slot == SlotStyle.FIRST_EMPTY) continue
             if (x >= geo.x && x <= geo.x + cw && y >= geo.y && y <= geo.y + ch) return p.id
         }
         return null
