@@ -113,6 +113,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private val boldText = Typeface.create("sans-serif-medium", Typeface.BOLD)
     private val plainText = Typeface.create("sans-serif", Typeface.NORMAL)
     private val fxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val barShadePaint = Paint()
+    private var barShadeBottom = -1f
 
     // ---- interaction state ----
     private var downX = 0f
@@ -892,9 +894,13 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun drawTopBar(canvas: Canvas, g: CardGame) {
         btnUndo.enabled = g.canUndo
         // Soft dark fade instead of a hard bar
-        fxPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, area.top + 6 * dp, Color.argb(130, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), area.top + 6 * dp, fxPaint)
-        fxPaint.shader = null
+        // Dedicated paint: the shared fx paint's alpha is left low by fading particles/toasts.
+        val shadeBottom = area.top + 6 * dp
+        if (barShadeBottom != shadeBottom) {
+            barShadeBottom = shadeBottom
+            barShadePaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, shadeBottom, Color.argb(130, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), shadeBottom, barShadePaint)
         for (b in listOf(btnHome, btnHint, btnUndo, btnMenu)) drawButton(canvas, b)
 
         val cy = btnHome.rect.centerY()
