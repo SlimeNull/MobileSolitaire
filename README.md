@@ -2,7 +2,34 @@
 
 Landscape solitaire collection for Android (`com.slimenull.solitaire`), written in Kotlin with no third-party dependencies.
 
-Games:
+![Home screen](docs/screenshots/home.jpg)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/klondike.jpg" alt="Klondike"><br><b>Klondike</b> — Draw 1 / Draw 3</td>
+    <td><img src="docs/screenshots/spider.jpg" alt="Spider"><br><b>Spider</b> — 1 / 2 / 4 suits</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/freecell.jpg" alt="FreeCell"><br><b>FreeCell</b> — numbered deals</td>
+    <td><img src="docs/screenshots/pyramid.jpg" alt="Pyramid"><br><b>Pyramid</b> — pairs that add up to 13</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tripeaks.jpg" alt="TriPeaks"><br><b>TriPeaks</b> — one-tap chains</td>
+    <td><img src="docs/screenshots/spider-hint.jpg" alt="Hint"><br><b>Hint</b> — next move of a solver-verified winning line, with a ghost preview</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/win-celebration.jpg" alt="Win celebration"><br><b>Win</b> — bouncing-card celebration</td>
+    <td><img src="docs/screenshots/win.jpg" alt="Results"><br><b>Results</b> — time, score, moves and new records</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/menu.jpg" alt="Pause menu"><br><b>Pause menu</b> — modes, restart, rules, statistics</td>
+    <td><img src="docs/screenshots/settings.jpg" alt="Settings"><br><b>Settings</b> — sound, vibration, winnable deals, felt and card backs</td>
+  </tr>
+</table>
+
+## Games
 
 - **Klondike** — Draw 1 / Draw 3, unlimited passes, standard scoring with time bonus, Auto Complete
 - **Spider** — 1 / 2 / 4 suits, stock in the bottom-right, completed runs in the bottom-left
@@ -40,5 +67,5 @@ the position can no longer be won. Regenerate the lists with:
 
 The signing keystore is committed in `keystore/` (alias `solitaire`, store and key password `solitaire`).
 
-Debug builds accept `--ez nearWin true` (Spider one move from winning) or `--ez klondikeAuto true`
-(Klondike ready for Auto Complete) on launch.
+Debug builds accept `--ez nearWin true` (Spider one move from winning), `--ez spiderRun true` (Spider one move
+from completing a run, with stock left) or `--ez klondikeAuto true` (Klondike ready for Auto Complete) on launch.
