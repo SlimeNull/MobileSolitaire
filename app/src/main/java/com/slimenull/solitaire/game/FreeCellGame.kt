@@ -86,7 +86,7 @@ class FreeCellGame(seed: Long) : CardGame(GameType.FREECELL, 0, seed) {
                 val f = foundations.firstOrNull { foundationAccepts(it, id) } ?: continue
                 transfer(src, src.lastIndex, f)
                 score += 10
-                r.phase(listOf(id), celebrate = if (f.size == 13) f.id else -1)
+                r.phase(listOf(id), celebrate = if (f.size == 13) f.id else -1, origin = src.id, originCards = listOf(id))
                 played = true
             }
             if (!played) break

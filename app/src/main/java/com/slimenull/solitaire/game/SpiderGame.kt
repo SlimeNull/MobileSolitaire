@@ -93,7 +93,7 @@ class SpiderGame(suits: Int, seed: Long) : CardGame(GameType.SPIDER, suits, seed
         repeat(13) { p.cards.removeAt(p.lastIndex) }
         f.cards.addAll(run.reversed()) // Ace first, King ends up on top
         score += RUN_BONUS
-        r.phase(run.reversed(), stagger = 42, celebrate = f.id)
+        r.phase(run.reversed(), stagger = 42, celebrate = f.id, origin = p.id, originCards = run)
         flipTop(p, r)
     }
 

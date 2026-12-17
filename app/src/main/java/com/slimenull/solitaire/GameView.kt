@@ -101,8 +101,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = withAlpha(Palette.GOLD, 80) }
     private val slotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(40, 0, 0, 0) }
     private val vignettePaint = Paint()
-    private val indexBg = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val indexPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -146,6 +145,15 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         var z = 0; var prevZ = 0
         /** Height of the uncovered top strip when another card overlaps this one, 0 if fully visible. */
         var strip = 0f
+        /** Corner index scale (1 = normal); eased between values so the size never jumps. */
+        var idxFrom = 1f; var idxTo = 1f; var idxStart = 0L
+
+        fun indexScale(now: Long): Float {
+            if (idxFrom == idxTo || now <= idxStart) return if (now <= idxStart) idxFrom else idxTo
+            val p = (now - idxStart) / INDEX_MS
+            if (p >= 1f) { idxFrom = idxTo; return idxTo }
+            return idxFrom + (idxTo - idxFrom) * easeOutCubic(p)
+        }
         var targetUp = false; var faceFrom = false
         var flipStart = 0L; var flipping = false
         var shakeStart = 0L
@@ -324,6 +332,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             s.strip = tstrip[id]
             if (instant) {
                 s.x = tx[id]; s.y = ty[id]; s.pin(); s.z = tz[id]; s.prevZ = tz[id]
+                s.idxFrom = indexScaleFor(tstrip[id]); s.idxTo = s.idxFrom
                 s.targetUp = up; s.faceFrom = up; s.flipping = false; s.dragging = false
                 continue
             }
@@ -338,6 +347,12 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 s.dur = durOf?.invoke(id, dist) ?: defaultDuration(dist)
             }
             s.z = tz[id]
+            val scale = indexScaleFor(tstrip[id])
+            if (scale != s.idxTo) {
+                s.idxFrom = s.indexScale(now)
+                s.idxTo = scale
+                s.idxStart = max(now, s.start)
+            }
             if (up != s.targetUp) {
                 s.faceFrom = displayedFace(s, now)
                 s.targetUp = up
@@ -509,13 +524,68 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
      * Choreographs a move: each phase follows the previous one, cards inside a phase are staggered,
      * cards that turn over flip either in flight (if they move) or after everything lands.
      */
+    /**
+     * Choreographs a move. When follow-up phases take cards away again (a completed Spider run, FreeCell
+     * auto-play), the move is shown in two stages: first everything lands as if the follow-ups had not
+     * happened yet, then the follow-ups play from there — so the player always sees their own move.
+     */
     private fun animateResult(r: MoveResult, firstDur: Long, stock: Boolean = false) {
+        val g = game ?: return
+        val followUps = r.phases.drop(1).filter { it.origin >= 0 }
+        if (followUps.isEmpty()) {
+            val total = runPhases(r, 0, firstDur, stock, SystemClock.uptimeMillis())
+            if (r.phases.size > 1 || r.phases.any { it.ids.size > 3 && it.stagger > 0 }) lockedUntil = SystemClock.uptimeMillis() + total + 80
+            return
+        }
         val now = SystemClock.uptimeMillis()
+        // Stage 1: temporarily put follow-up cards back where they were before being collected.
+        val restore = ArrayList<() -> Unit>()
+        for (ph in followUps.asReversed()) {
+            val holder = g.piles.first { p -> p.cards.containsAll(ph.ids) }
+            val removed = ph.ids.toSet()
+            holder.cards.removeAll(removed)
+            g.piles[ph.origin].cards.addAll(ph.originCards)
+            restore.add {
+                g.piles[ph.origin].cards.removeAll(ph.originCards.toSet())
+                holder.cards.addAll(ph.ids)
+            }
+        }
+        val first = r.phases[0]
+        val inFirst = first.ids.toSet()
+        // Cards revealed by the follow-ups stay face down until they are actually uncovered.
+        val hidden = r.flipped.filter { it !in inFirst && g.faceUp[it] }
+        hidden.forEach { g.faceUp[it] = false }
+        val delay = HashMap<Int, Long>()
+        first.ids.forEachIndexed { i, id -> delay[id] = i * first.stagger }
+        relayout(
+            delayOf = { delay[it] ?: 0L },
+            durOf = { id, dist -> if (delay.containsKey(id)) firstDur else defaultDuration(dist) },
+            flipDelayOf = { id -> delay[id]?.let { it + 50 } ?: 0L },
+        )
+        hidden.forEach { g.faceUp[it] = true }
+        restore.asReversed().forEach { it() }
+        if (stock && first.stagger > 0 && first.ids.size in 2..20) for (i in first.ids.indices) pendingSounds.add(Triple(now + i * first.stagger, Sfx.DEAL, 0.7f))
+        val stage1 = (first.ids.size - 1) * first.stagger + firstDur
+        // Stage 2: the follow-ups, starting once the player's cards have landed.
+        val stage2 = estimatePhases(r, 1)
+        lockedUntil = now + stage1 + stage2 + 80
+        postDelayed({ if (game === g) runPhases(r, 1, 380L, false, SystemClock.uptimeMillis()) }, stage1 + 40)
+    }
+
+    private fun estimatePhases(r: MoveResult, from: Int): Long {
+        var t = 0L
+        for (k in from until r.phases.size) t += (r.phases[k].ids.size - 1) * r.phases[k].stagger + 380L
+        return t + 120
+    }
+
+    /** Animates phases [from]..end one after another; returns the total duration. */
+    private fun runPhases(r: MoveResult, from: Int, firstDur: Long, stock: Boolean, now: Long): Long {
         val delay = HashMap<Int, Long>()
         val dur = HashMap<Int, Long>()
         var t = 0L
-        r.phases.forEachIndexed { k, ph ->
-            val base = if (k == 0) firstDur else 380L
+        for (k in from until r.phases.size) {
+            val ph = r.phases[k]
+            val base = if (k == from) firstDur else 380L
             ph.ids.forEachIndexed { i, id -> delay[id] = t + i * ph.stagger; dur[id] = base }
             val end = t + (ph.ids.size - 1) * ph.stagger + base
             if (ph.celebrate >= 0) {
@@ -524,18 +594,20 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 postDelayed({ burst(geo.x + cw / 2, geo.y + ch / 2) }, end)
             }
             if (stock && ph.stagger > 0 && ph.ids.size in 2..20) for (i in ph.ids.indices) pendingSounds.add(Triple(now + t + i * ph.stagger, Sfx.DEAL, 0.7f))
-            t = if (k == 0 && r.phases.size > 1) end else end
+            t = end
         }
-        val total = t
-        val landed = if (r.phases.size > 1) total else firstDur * 2 / 3
+        val landed = if (r.phases.size - from > 1) t else firstDur * 2 / 3
         relayout(
             delayOf = { delay[it] ?: 0L },
             durOf = { id, dist -> dur[id] ?: defaultDuration(dist) },
             flipDelayOf = { id -> delay[id]?.let { it + 50 } ?: landed },
         )
-        if (r.flipped.any { !delay.containsKey(it) }) pendingSounds.add(Triple(now + landed, Sfx.FLIP, 1f))
-        if (r.phases.size > 1 || r.phases.any { it.ids.size > 3 && it.stagger > 0 }) lockedUntil = now + total + 80
+        if (r.flipped.any { !delay.containsKey(it) && g().faceUp[it] }) pendingSounds.add(Triple(now + landed, Sfx.FLIP, 1f))
+        invalidate()
+        return t
     }
+
+    private fun g() = game!!
 
     private fun afterChange() {
         val g = game ?: return
@@ -949,36 +1021,32 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             canvas.restore()
         } else {
             canvas.drawBitmap(bmp, x, y, cardPaint)
-            if (face && !s.dragging) drawCompactIndex(canvas, g.card(s.id), x, y, s.strip)
+            if (face) {
+                val sc = s.indexScale(now)
+                if (sc < 0.999f) drawCompactIndex(canvas, g.card(s.id), x, y, sc)
+                if (s.idxFrom != s.idxTo) animating = true
+            }
         }
         return animating
     }
 
+    /** Index scale that makes the full corner index fit into a covered card's visible strip. */
+    private fun indexScaleFor(strip: Float): Float {
+        if (strip <= 0f) return 1f
+        return (strip / renderer.indexHeight).coerceIn(0.3f, 1f)
+    }
+
     /**
-     * When a covered card shows less than its normal corner index, repaint the visible strip with a smaller
-     * rank and suit sized to fit, so the value stays readable in tight columns.
+     * Repaints a covered card's index area with the blank face and redraws the same index layout at a smaller
+     * scale. Uses the renderer's own drawing so position and background match the uncovered card exactly.
      */
-    private fun drawCompactIndex(canvas: Canvas, card: com.slimenull.solitaire.game.Card, x: Float, y: Float, strip: Float) {
-        if (strip <= 0f || strip >= ch * 0.27f) return
-        val inset = max(1f, cw * 0.012f)
-        val r = renderer.radius
+    private fun drawCompactIndex(canvas: Canvas, card: com.slimenull.solitaire.game.Card, x: Float, y: Float, scale: Float) {
         canvas.save()
-        canvas.clipRect(x + inset, y + inset, x + cw - inset, y + strip)
-        indexBg.shader = android.graphics.LinearGradient(0f, y, 0f, y + ch, Palette.CARD_FACE, Palette.CARD_FACE_SHADE, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, r - inset, r - inset, indexBg)
+        canvas.clipRect(x, y, x + renderer.width, y + renderer.indexHeight)
+        canvas.drawBitmap(renderer.blank(), x, y, cardPaint)
+        canvas.translate(x, y)
+        renderer.drawIndex(canvas, card, scale)
         canvas.restore()
-        val pad = strip * 0.13f
-        val ts = min(cw * 0.36f, (strip - pad * 2) / 0.72f)
-        val color = if (card.isRed) Palette.RED else Palette.INK
-        val label = rankLabel(card.rank)
-        indexPaint.color = color
-        indexPaint.textSize = ts
-        indexPaint.textScaleX = if (label.length > 1) 0.8f else 1f
-        val base = y + pad + ts * 0.72f
-        canvas.drawText(label, x + cw * 0.08f, base, indexPaint)
-        fxPaint.color = color
-        val size = ts * 0.66f
-        Suits.draw(canvas, card.suit, x + cw - cw * 0.1f - size / 2, base - ts * 0.36f, size, fxPaint)
     }
 
     private fun drawSelection(canvas: Canvas, g: CardGame) {
@@ -1324,6 +1392,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
 
     companion object {
         const val FLIP_MS = 230f
+        const val INDEX_MS = 220f
         const val ICON_MENU = 1
         const val ICON_BACK = 2
         const val ICON_UNDO = 3

@@ -129,6 +129,9 @@ private val RANK_LABELS = arrayOf("", "A", "2", "3", "4", "5", "6", "7", "8", "9
 
 fun rankLabel(rank: Int) = RANK_LABELS[rank]
 
+/** Bottom of the full-size corner index, as a fraction of card width (rank baseline plus a small margin). */
+const val INDEX_BOTTOM = 0.35f
+
 /** Pip layout for 2..10 in a normalized grid (x 0..1, y 0..1). */
 private val PIPS: Map<Int, List<Pair<Float, Float>>> = mapOf(
     2 to listOf(0.5f to 0f, 0.5f to 1f),
@@ -164,6 +167,7 @@ class CardRenderer {
         if (w != width || h != height) {
             faces.values.forEach { it.recycle() }
             faces.clear()
+            blank?.recycle(); blank = null
             shadow?.recycle(); shadow = null
         }
         width = w; height = h
@@ -207,10 +211,16 @@ class CardRenderer {
         return bmp
     }
 
-    private fun renderFace(card: Card): Bitmap {
+    private var blank: Bitmap? = null
+
+    /** Card face with no markings — used to repaint the index strip of covered cards pixel-identically. */
+    fun blank(): Bitmap = blank?.takeIf { it.width == width && it.height == height } ?: run {
+        blank?.recycle()
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawBase(Canvas(it)); blank = it }
+    }
+
+    private fun drawBase(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
         val rect = RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         paint.style = Paint.Style.FILL
         paint.shader = LinearGradient(0f, 0f, w * 0.3f, h, Palette.CARD_FACE, Palette.CARD_FACE_SHADE, Shader.TileMode.CLAMP)
@@ -221,18 +231,41 @@ class CardRenderer {
         paint.color = Palette.CARD_EDGE
         c.drawRoundRect(rect, radius, radius, paint)
         paint.style = Paint.Style.FILL
+    }
 
+    /** Height (from the card top) that the full-size corner index occupies. */
+    val indexHeight get() = width * INDEX_BOTTOM
+
+    /**
+     * Corner index: rank on the left, suit on the right. [scale] 1 is the normal size; smaller values shrink it
+     * in place (rank stays anchored to the left edge, suit to the right edge) so a covered card's index lines
+     * up exactly with the uncovered one.
+     */
+    fun drawIndex(c: Canvas, card: Card, scale: Float) {
+        val w = width.toFloat()
+        val color = if (card.isRed) Palette.RED else Palette.INK
+        val label = RANK_LABELS[card.rank]
+        text.color = color
+        text.textSize = w * 0.36f * scale
+        text.textScaleX = if (label.length > 1) 0.8f else 1f
+        c.drawText(label, w * 0.08f, w * 0.33f * scale, text)
+        text.textScaleX = 1f
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = color
+        val size = w * 0.22f * scale
+        Suits.draw(c, card.suit, w * 0.91f - size / 2, w * 0.2f * scale, size, paint)
+    }
+
+    private fun renderFace(card: Card): Bitmap {
+        val w = width.toFloat(); val h = height.toFloat()
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        drawBase(c)
+        drawIndex(c, card, 1f)
         val color = if (card.isRed) Palette.RED else Palette.INK
         paint.color = color
         text.color = color
-
-        // Index strip: serif rank on the left, suit on the right — readable when the card is mostly covered.
-        val label = RANK_LABELS[card.rank]
-        text.textSize = w * 0.36f
-        text.textScaleX = if (label.length > 1) 0.8f else 1f
-        c.drawText(label, w * 0.08f, w * 0.33f, text)
-        Suits.draw(c, card.suit, w * 0.80f, w * 0.2f, w * 0.22f, paint)
-        text.textScaleX = 1f
 
         val top = h * 0.31f
         val bottom = h * 0.86f

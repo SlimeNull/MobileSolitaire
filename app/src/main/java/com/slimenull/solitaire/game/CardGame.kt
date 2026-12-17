@@ -40,16 +40,26 @@ sealed class Hint {
     data object Stock : Hint()
 }
 
-/** A group of cards that animate together; [stagger] spaces them out, [celebrate] marks a pile for sparkles. */
-class Phase(val ids: List<Int>, val stagger: Long = 0, val celebrate: Int = -1)
+/**
+ * A group of cards that animate together; [stagger] spaces them out, [celebrate] marks a pile for sparkles.
+ * For follow-up phases (a completed Spider run, a FreeCell auto-play) [origin] is the pile the cards were
+ * sitting on, in [originCards] order, just before this phase — so the view can first show them landing there.
+ */
+class Phase(
+    val ids: List<Int>,
+    val stagger: Long = 0,
+    val celebrate: Int = -1,
+    val origin: Int = -1,
+    val originCards: List<Int> = emptyList(),
+)
 
 class MoveResult {
     val phases = ArrayList<Phase>()
     val flipped = ArrayList<Int>()
     var recycled = false
     var streak = 0
-    fun phase(ids: List<Int>, stagger: Long = 0, celebrate: Int = -1) {
-        if (ids.isNotEmpty()) phases.add(Phase(ids, stagger, celebrate))
+    fun phase(ids: List<Int>, stagger: Long = 0, celebrate: Int = -1, origin: Int = -1, originCards: List<Int> = emptyList()) {
+        if (ids.isNotEmpty()) phases.add(Phase(ids, stagger, celebrate, origin, originCards))
     }
 }
 
