@@ -80,4 +80,16 @@
     <string name="rules_freecell">目标：把所有牌移到右上角的四个基础堆，每种花色从 A 排到 K。\n\n• 所有牌一开始就正面朝上分成八列。\n• 列中按红黑交替、点数递减的方式叠放。\n• 左上角的四个空当各能放一张牌。\n• 只要空当和空列足够让你一张一张地搬过去，就可以一次移动一整组牌。\n• 任何牌都可以放进空列。\n• 不再需要的牌会自动移到基础堆。\n\n每一局都有编号，几乎所有牌局都能获胜。</string>
     <string name="rules_pyramid">目标：清除金字塔中的全部 28 张牌。\n\n• 两张没有被压住的牌点数相加为 13 时可以一起消除。J = 11，Q = 12，K = 13，点击一下即可单独消除。\n• 下方没有牌压住的牌才可以使用。\n• 点击牌堆翻一张牌到废牌堆，废牌堆最上面的牌也可以和金字塔中的牌配对。\n• 牌堆总共可以翻三遍。\n\n点击一张牌选中它，再点击与它配对的牌。计分：每对 +10，每张 K +5，清空金字塔 +500。</string>
     <string name="rules_tripeaks">目标：清空三座山峰。\n\n• 点击一张没有被压住、且比废牌堆顶牌大一点或小一点的牌，把它移到废牌堆。不论花色，K 和 A 首尾相连。\n• 牌在没有被压住后会自动翻开。\n• 没有可出的牌时，点击牌堆翻一张新牌到废牌堆。\n\n计分：连续出牌时每张牌的分数会越来越高（100、150、200……），从牌堆翻牌会中断连击。每座山峰的峰顶额外加 1000 分，获胜时牌堆中剩余的牌还有奖励分。</string>
+    <string name="hub_title">纸牌</string>
+    <string name="hub_collection">经典合集</string>
+    <string name="hub_tagline">五款经典纸牌游戏，焕然一新。</string>
+    <string name="brand">SlimeNull Games</string>
+    <string name="select_game">选择游戏</string>
+    <string name="saved">已保存</string>
+    <string name="sets">套数</string>
+    <string name="stock">牌堆</string>
+    <string name="foundation_short">已收</string>
+    <string name="free_cells">空当</string>
+    <string name="passes">剩余轮次</string>
+    <string name="streak">连击</string>
 </resources>

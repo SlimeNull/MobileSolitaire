@@ -34,6 +34,9 @@ class Prefs(context: Context) {
     var back: Int
         get() = sp.getInt("back", 0).coerceIn(0, BACKS.size - 1)
         set(v) = sp.edit().putInt("back", v).apply()
+    var lastType: String?
+        get() = sp.getString("lastType", null)
+        set(v) = sp.edit().putString("lastType", v).apply()
     fun savedGame(type: GameType): String? = sp.getString("game.${type.key}", null)
     fun setSavedGame(type: GameType, v: String?) = sp.edit().putString("game.${type.key}", v).apply()
 

@@ -180,7 +180,7 @@ class MainActivity : Activity(), GameView.Listener {
         gameView.showHud = prefs.showHud
         gameView.themeIndex = prefs.theme
         gameView.backIndex = prefs.back
-        if (::hub.isInitialized) hub.background = hubBackground()
+        if (::backdrop.isInitialized) backdrop.themeIndex = prefs.theme
     }
 
     // =====================================================================================
@@ -255,10 +255,10 @@ class MainActivity : Activity(), GameView.Listener {
         else -> ""
     }
 
-    private fun gameTitle(g: CardGame) = when (g.type) {
-        GameType.KLONDIKE, GameType.SPIDER -> "${gameName(g.type)} · ${variantName(g.type, g.variant)}"
-        GameType.FREECELL -> "${gameName(g.type)} #${g.seed}"
-        else -> gameName(g.type)
+    private fun gameSubtitle(g: CardGame) = when (g.type) {
+        GameType.KLONDIKE, GameType.SPIDER -> "${variantSub(g.type, g.variant)} · ${variantName(g.type, g.variant)}"
+        GameType.FREECELL -> getString(R.string.deal_no, g.seed.toInt())
+        else -> getString(R.string.standard)
     }
 
     private fun loadSaved(t: GameType): CardGame? =
@@ -279,7 +279,9 @@ class MainActivity : Activity(), GameView.Listener {
         lastWin = null
         timerArmed = false
         runStart = -1
-        gameView.title = gameTitle(g)
+        gameView.title = gameName(g.type)
+        gameView.subtitle = gameSubtitle(g)
+        prefs.lastType = g.type.name
         gameView.startGame(g, animate)
         saveGame()
         updateTimer()
@@ -374,54 +376,124 @@ class MainActivity : Activity(), GameView.Listener {
     // Hub
     // =====================================================================================
 
-    private fun hubBackground() = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(THEMES[prefs.theme].feltCenter, THEMES[prefs.theme].feltEdge))
+    private lateinit var backdrop: HubBackdrop
+    private lateinit var hubContent: LinearLayout
+    private lateinit var continueBtn: TextView
+
+    /** Serif title filled with a vertical gold gradient and a soft glow. */
+    private inner class GoldTitle(context: Context) : TextView(context) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            paint.shader = android.graphics.LinearGradient(0f, h * 0.15f, 0f, h * 0.85f,
+                intArrayOf(0xFFFFF6DA.toInt(), 0xFFF0D28A.toInt(), 0xFFC4903C.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+    }
+
+    private fun smallCaps(s: String, sizeSp: Float, color: Int = Palette.GOLD, spacing: Float = 0.28f) =
+        text(s.uppercase(), sizeSp, bold = true, color = color).apply { letterSpacing = spacing }
+
+    private fun pressable(v: View) {
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            }
+            false
+        }
+    }
 
     private fun buildHub(): FrameLayout {
         val root = FrameLayout(this)
-        root.background = hubBackground()
         root.isClickable = true
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(24.dp(), 14.dp(), 24.dp(), 0) }
-        header.addView(text(getString(R.string.app_name), 26f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(button(getString(R.string.statistics)) { showStats(game?.type ?: GameType.KLONDIKE) }, LinearLayout.LayoutParams(-2, -2))
-        header.addView(button(getString(R.string.settings)) { showSettings() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = 10.dp() })
-        col.addView(header, LinearLayout.LayoutParams(-1, -2))
-        col.addView(text(getString(R.string.choose_game), 14f, color = 0xB3FFFFFF.toInt()).apply { setPadding(24.dp(), 2.dp(), 24.dp(), 0) }, LinearLayout.LayoutParams(-1, -2))
-        hubTiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16.dp(), 0, 16.dp(), 0) }
-        col.addView(hubTiles, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 10.dp(); bottomMargin = 18.dp() })
-        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        backdrop = HubBackdrop(this)
+        root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36.dp(), 16.dp(), 0, 14.dp()) }
+        hubContent = col
+        col.addView(smallCaps("♠  " + getString(R.string.brand), 10f, spacing = 0.32f))
+        // Title: a blurred gold copy underneath gives the glow, the gradient copy sits on top.
+        val titleBox = FrameLayout(this)
+        fun titleView(glow: Boolean) = (if (glow) TextView(this) else GoldTitle(this)).apply {
+            text = getString(R.string.hub_title)
+            textSize = 50f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            includeFontPadding = false
+            setPadding(28.dp(), 28.dp(), 28.dp(), 24.dp())
+            if (glow) {
+                setTextColor(withAlpha(Palette.GOLD, 120))
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                paint.maskFilter = android.graphics.BlurMaskFilter(14 * dp, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+        }
+        titleBox.addView(titleView(true))
+        titleBox.addView(titleView(false))
+        col.addView(titleBox, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (-28).dp(); topMargin = (-24).dp(); bottomMargin = (-22).dp() })
+        col.addView(smallCaps(getString(R.string.hub_collection), 12f, spacing = 0.6f))
+        col.addSpaced(text(getString(R.string.hub_tagline), 13f, color = Palette.MUTED), 6, -2)
+        col.addSpaced(smallCaps(getString(R.string.select_game), 10f), 14, -2)
+        hubTiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(hubTiles, LinearLayout.LayoutParams(-2, 0, 1f).apply { topMargin = 8.dp() })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        continueBtn = button("", primary = true) {
+            prefs.lastType?.let { name -> GameType.entries.firstOrNull { it.name == name }?.let { openGame(it) } }
+        }.apply { setPadding(26.dp(), 8.dp(), 26.dp(), 8.dp()) }
+        actions.addView(continueBtn, LinearLayout.LayoutParams(-2, 46.dp()).apply { marginEnd = 10.dp() })
+        actions.addView(button(getString(R.string.statistics)) { showStats(lastPlayedType()) }, LinearLayout.LayoutParams(-2, 42.dp()).apply { marginEnd = 8.dp() })
+        actions.addView(button(getString(R.string.settings)) { showSettings() }, LinearLayout.LayoutParams(-2, 42.dp()).apply { marginEnd = 8.dp() })
+        actions.addView(button(getString(R.string.how_to_play)) { showRules(lastPlayedType()) }, LinearLayout.LayoutParams(-2, 42.dp()))
+        col.addView(actions, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14.dp() })
+        root.addView(col, FrameLayout.LayoutParams(-2, -1))
         return root
+    }
+
+    private fun lastPlayedType() = prefs.lastType?.let { n -> GameType.entries.firstOrNull { it.name == n } } ?: GameType.KLONDIKE
+
+    private fun suitsFor(t: GameType) = when (t) {
+        GameType.KLONDIKE -> listOf(HEARTS, SPADES)
+        GameType.SPIDER -> listOf(SPADES)
+        GameType.FREECELL -> listOf(DIAMONDS, CLUBS)
+        GameType.PYRAMID -> listOf(SPADES, HEARTS, CLUBS)
+        GameType.TRIPEAKS -> listOf(CLUBS, DIAMONDS)
+    }
+
+    private fun glassTile(highlight: Boolean) = GradientDrawable().apply {
+        cornerRadius = 14 * dp
+        colors = intArrayOf(0xCC12302A.toInt(), 0xCC07160F.toInt())
+        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+        if (highlight) setStroke((1.5f * dp).toInt(), Palette.GOLD) else setStroke(1.dp(), withAlpha(Palette.GOLD, 70))
     }
 
     private fun refreshHub() {
         hubTiles.removeAllViews()
-        for (t in GameType.entries) {
+        for ((i, t) in GameType.entries.withIndex()) {
             val saved = loadSaved(t)
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(14.dp(), 14.dp(), 14.dp(), 14.dp())
-                val shape = GradientDrawable().apply {
-                    cornerRadius = 18 * dp
-                    colors = intArrayOf(0xE6262E3D.toInt(), 0xE6171C27.toInt())
-                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                    setStroke(1.dp(), 0x40FFFFFF)
-                }
-                background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), shape, null)
-                elevation = 6 * dp
-                addView(GameArt(this@MainActivity, t), LinearLayout.LayoutParams(-1, 0, 1f))
-                addSpaced(text(gameName(t), 19f, bold = true), 10)
-                addView(text(gameDesc(t), 12f, color = 0xB3FFFFFF.toInt()).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2))
-                val footer = if (saved != null) "● ${getString(R.string.in_progress)} · ${variantName(t, saved.variant)}" else {
+                setPadding(12.dp(), 10.dp(), 12.dp(), 10.dp())
+                background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD, 60)), glassTile(saved != null), null)
+                addView(SuitIcons(this@MainActivity, suitsFor(t), alignEnd = true, sizeDp = 14), LinearLayout.LayoutParams(-1, -2))
+                addView(text(gameName(t), 17f, bold = true, color = Palette.IVORY).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 2.dp() })
+                val sub = if (saved != null) {
+                    if (t.variants.size > 1) variantName(t, saved.variant) else getString(R.string.in_progress)
+                } else {
                     val st = t.variants.map { prefs.stats(t.statsKey(it)) }
                     val played = st.sumOf { it.played }; val won = st.sumOf { it.won }
                     getString(R.string.win_rate_short, "${if (played == 0) 0 else won * 100 / played}%")
                 }
-                addSpaced(text(footer, 12f, bold = saved != null, color = if (saved != null) 0xFFFFC83D.toInt() else 0x99FFFFFF.toInt()), 8)
+                addView(smallCaps(sub, 8.5f, spacing = 0.16f).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 2.dp() })
+                addView(View(this@MainActivity), LinearLayout.LayoutParams(1, 0, 1f))
+                addView(if (saved != null) smallCaps("● " + getString(R.string.saved), 8.5f, color = Palette.GOLD_LIGHT, spacing = 0.2f)
+                    else text(gameDesc(t), 10.5f, color = Palette.MUTED).apply { maxLines = 4; setLineSpacing(0f, 1.08f) }, LinearLayout.LayoutParams(-1, -2))
                 isClickable = true
                 setOnClickListener { sound.play(Sfx.CLICK); openGame(t) }
             }
-            hubTiles.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = 7.dp(); marginEnd = 7.dp() })
+            pressable(tile)
+            hubTiles.addView(tile, LinearLayout.LayoutParams(100.dp(), -1).apply { if (i > 0) marginStart = 8.dp() })
         }
+        val last = prefs.lastType?.let { n -> GameType.entries.firstOrNull { it.name == n } }
+        if (last != null && loadSaved(last) != null) {
+            continueBtn.visibility = View.VISIBLE
+            continueBtn.text = "›  " + getString(R.string.continue_game).uppercase() + " · " + gameName(last)
+        } else continueBtn.visibility = View.GONE
     }
 
     private fun showHub() {
@@ -434,7 +506,19 @@ class MainActivity : Activity(), GameView.Listener {
         runStart = -1
         hub.visibility = View.VISIBLE
         hub.alpha = 0f
-        hub.animate().alpha(1f).setDuration(200).start()
+        hub.animate().alpha(1f).setDuration(220).start()
+        backdrop.invalidate()
+        // Staggered entrance: header first, then each tile slides up.
+        for (i in 0 until hubContent.childCount) {
+            val v = hubContent.getChildAt(i)
+            v.alpha = 0f; v.translationY = 14 * dp
+            v.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
+        }
+        for (i in 0 until hubTiles.childCount) {
+            val v = hubTiles.getChildAt(i)
+            v.alpha = 0f; v.translationY = 26 * dp
+            v.animate().alpha(1f).translationY(0f).setStartDelay(300L + 70L * i).setDuration(420).setInterpolator(DecelerateInterpolator()).start()
+        }
         updateTimer()
     }
 
@@ -443,76 +527,6 @@ class MainActivity : Activity(), GameView.Listener {
         hubVisible = false
         hub.animate().alpha(0f).setDuration(200).withEndAction { if (!hubVisible) hub.visibility = View.GONE }.start()
         updateTimer()
-    }
-
-    /** Small illustration for each game's tile, drawn with simple card shapes. */
-    private inner class GameArt(context: Context, val type: GameType) : View(context) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val back = BACKS[prefs.back]
-
-        fun card(c: Canvas, x: Float, y: Float, w: Float, faceUp: Boolean, suit: Int = SPADES) {
-            val h = w * 1.4f
-            val r = w * 0.1f
-            paint.style = Paint.Style.FILL
-            paint.color = 0x55000000
-            c.drawRoundRect(x + w * 0.04f, y + w * 0.06f, x + w * 1.04f, y + h + w * 0.06f, r, r, paint)
-            paint.color = if (faceUp) Color.WHITE else back.base
-            c.drawRoundRect(x, y, x + w, y + h, r, r, paint)
-            if (faceUp) {
-                paint.color = if (suit == HEARTS || suit == DIAMONDS) 0xFFD12B2B.toInt() else 0xFF1C1F24.toInt()
-                Suits.draw(c, suit, x + w * 0.5f, y + h * 0.27f, w * 0.36f, paint)
-            } else {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = w * 0.05f
-                paint.color = 0x88FFFFFF.toInt()
-                c.drawRoundRect(x + w * 0.1f, y + w * 0.1f, x + w * 0.9f, y + h - w * 0.1f, r * 0.6f, r * 0.6f, paint)
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = minOf(height.toFloat(), w * 0.78f)
-            canvas.translate(0f, (height - h) / 2)
-            val suits = intArrayOf(SPADES, HEARTS, CLUBS, DIAMONDS)
-            when (type) {
-                GameType.KLONDIKE -> {
-                    val cw = minOf(w / 5.2f, h / 2.6f)
-                    val x0 = (w - cw * 4.6f) / 2
-                    for (i in 0 until 4) {
-                        for (k in 0..i) card(canvas, x0 + i * cw * 1.2f, h * 0.08f + k * cw * 0.28f, cw, k == i, suits[(i + k) % 4])
-                    }
-                }
-                GameType.SPIDER -> {
-                    val cw = minOf(w / 3.2f, h / 2.3f)
-                    for (k in 0 until 5) card(canvas, w / 2 - cw / 2 + (k - 2) * cw * 0.32f, h * 0.06f + k * cw * 0.12f, cw, true, SPADES)
-                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f * dp; paint.color = 0x66FFFFFF
-                    val cx = w * 0.84f; val cy = h * 0.2f; val rr = h * 0.18f
-                    for (i in 0 until 8) { val a = Math.toRadians(i * 45.0); canvas.drawLine(cx, cy, cx + (rr * Math.cos(a)).toFloat(), cy + (rr * Math.sin(a)).toFloat(), paint) }
-                    canvas.drawCircle(cx, cy, rr * 0.45f, paint); canvas.drawCircle(cx, cy, rr * 0.8f, paint)
-                }
-                GameType.FREECELL -> {
-                    val cw = minOf(w / 5.2f, h / 2.8f)
-                    val x0 = (w - cw * 4.6f) / 2
-                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f * dp; paint.color = 0x88FFFFFF.toInt()
-                    for (i in 0 until 4) canvas.drawRoundRect(RectF(x0 + i * cw * 1.2f, h * 0.04f, x0 + i * cw * 1.2f + cw, h * 0.04f + cw * 1.4f), cw * 0.1f, cw * 0.1f, paint)
-                    card(canvas, x0 + cw * 1.2f, h * 0.04f, cw, true, HEARTS)
-                    for (i in 0 until 4) for (k in 0 until 2) card(canvas, x0 + i * cw * 1.2f, h * 0.04f + cw * 1.6f + k * cw * 0.3f, cw, true, suits[(i + k + 1) % 4])
-                }
-                GameType.PYRAMID -> {
-                    val cw = minOf(w / 5f, h / 2.9f)
-                    for (r in 0 until 4) for (c in 0..r) card(canvas, w / 2 - cw / 2 + (c - r / 2f) * cw * 1.08f, h * 0.04f + r * cw * 0.5f, cw, true, suits[(r + c) % 4])
-                }
-                GameType.TRIPEAKS -> {
-                    val cw = minOf(w / 7f, h / 2.4f)
-                    val step = cw * 1.06f
-                    val x0 = (w - step * 6 - cw) / 2
-                    for (p in 0 until 3) {
-                        card(canvas, x0 + (2 * p + 0.5f) * step, h * 0.06f, cw, false)
-                    }
-                    for (i in 0 until 7) card(canvas, x0 + i * step, h * 0.06f + cw * 0.6f, cw, true, suits[i % 4])
-                }
-            }
-        }
     }
 
     // =====================================================================================
@@ -551,10 +565,10 @@ class MainActivity : Activity(), GameView.Listener {
     }
 
     private fun panelBackground() = GradientDrawable().apply {
-        cornerRadius = 22 * dp
-        colors = intArrayOf(0xF2283040.toInt(), 0xF21A1F2B.toInt())
+        cornerRadius = 20 * dp
+        colors = intArrayOf(Palette.PANEL_TOP, Palette.PANEL_BOTTOM)
         orientation = GradientDrawable.Orientation.TOP_BOTTOM
-        setStroke(1.dp(), 0x33FFFFFF)
+        setStroke(1.dp(), withAlpha(Palette.GOLD, 120))
     }
 
     private fun panel(maxWidthDp: Int? = null): LinearLayout = object : LinearLayout(this) {
@@ -574,26 +588,36 @@ class MainActivity : Activity(), GameView.Listener {
         elevation = 16 * dp
     }
 
-    private fun text(s: CharSequence, sizeSp: Float, bold: Boolean = false, color: Int = Color.WHITE): TextView =
+    /** Large bold text is set in serif for the classic look; body text stays sans. */
+    private fun text(s: CharSequence, sizeSp: Float, bold: Boolean = false, color: Int = Palette.IVORY): TextView =
         TextView(this).apply {
             text = s
             textSize = sizeSp
             setTextColor(color)
-            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = when {
+                bold && sizeSp >= 16f -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                bold -> Typeface.create("sans-serif-medium", Typeface.BOLD)
+                else -> Typeface.create("sans-serif", Typeface.NORMAL)
+            }
         }
 
-    private fun button(label: String, primary: Boolean = false, onClick: () -> Unit): TextView = text(label, 15f, bold = true, color = if (primary) 0xFF1D1A10.toInt() else Color.WHITE).apply {
-        gravity = Gravity.CENTER
-        maxLines = 1
-        minHeight = 44.dp()
-        setPadding(18.dp(), 8.dp(), 18.dp(), 8.dp())
-        val shape = GradientDrawable().apply {
-            cornerRadius = 22 * dp
-            if (primary) setColor(0xFFFFC83D.toInt()) else { setColor(0x1FFFFFFF); setStroke(1.dp(), 0x40FFFFFF) }
+    private fun button(label: String, primary: Boolean = false, onClick: () -> Unit): TextView =
+        text(label, 13f, bold = true, color = if (primary) 0xFF2A2010.toInt() else Palette.IVORY).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            minHeight = 42.dp()
+            letterSpacing = 0.06f
+            setPadding(18.dp(), 8.dp(), 18.dp(), 8.dp())
+            val shape = GradientDrawable().apply {
+                cornerRadius = 24 * dp
+                if (primary) {
+                    colors = intArrayOf(Palette.GOLD_LIGHT, Palette.GOLD)
+                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                } else { setColor(0x26000000); setStroke(1.dp(), withAlpha(Palette.GOLD, 140)) }
+            }
+            background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD_LIGHT, 80)), shape, null)
+            setOnClickListener { sound.play(Sfx.CLICK); onClick() }
         }
-        background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), shape, null)
-        setOnClickListener { sound.play(Sfx.CLICK); onClick() }
-    }
 
     private fun LinearLayout.addSpaced(v: View, topDp: Int = 10, width: Int = -1) {
         addView(v, LinearLayout.LayoutParams(width, -2).apply { topMargin = topDp.dp() })
@@ -604,16 +628,16 @@ class MainActivity : Activity(), GameView.Listener {
         buttons.forEachIndexed { i, b -> addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = 10.dp() }) }
     }
 
-    /** Row of suit symbols for the mode tiles. */
-    private inner class SuitIcons(context: Context, val list: List<Int>) : View(context) {
+    /** Row of suit symbols. */
+    private inner class SuitIcons(context: Context, val list: List<Int>, val alignEnd: Boolean = false, val sizeDp: Int = 22) : View(context) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), 30.dp())
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), ((sizeDp + 6) * dp).toInt())
         override fun onDraw(canvas: Canvas) {
-            val size = (if (list.size > 2) 20 else 24) * dp
+            val size = sizeDp * dp * (if (list.size > 2) 0.85f else 1f)
             val step = size * 1.12f
-            var x = width / 2f - step * (list.size - 1) / 2
+            var x = if (alignEnd) width - size / 2 - step * (list.size - 1) else width / 2f - step * (list.size - 1) / 2
             for (s in list) {
-                paint.color = if (s == HEARTS || s == DIAMONDS) 0xFFFF6B6B.toInt() else Color.WHITE
+                paint.color = if (s == HEARTS || s == DIAMONDS) 0xFFE0566A.toInt() else Palette.GOLD_LIGHT
                 Suits.draw(canvas, s, x, height / 2f, size, paint)
                 x += step
             }
@@ -622,38 +646,34 @@ class MainActivity : Activity(), GameView.Listener {
 
     private fun modeTiles(t: GameType): LinearLayout {
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val current = game?.takeIf { it.type == t }?.variant ?: loadSaved(t)?.variant
         t.variants.forEachIndexed { i, v ->
             val st = prefs.stats(t.statsKey(v))
             val icons = when (t) {
                 GameType.SPIDER -> when (v) { 1 -> listOf(SPADES); 2 -> listOf(SPADES, HEARTS); else -> listOf(SPADES, HEARTS, CLUBS, DIAMONDS) }
                 GameType.KLONDIKE -> if (v == 1) listOf(HEARTS) else listOf(SPADES, HEARTS, CLUBS)
-                else -> listOf(SPADES, HEARTS, CLUBS, DIAMONDS)
-            }
-            val colors = when (i) {
-                0 -> intArrayOf(0xFF2E8B57.toInt(), 0xFF1B5E3A.toInt())
-                1 -> intArrayOf(0xFF2F6FA8.toInt(), 0xFF1B4170.toInt())
-                else -> intArrayOf(0xFF9A3A4A.toInt(), 0xFF5E1F2B.toInt())
+                else -> suitsFor(t)
             }
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(10.dp(), 14.dp(), 10.dp(), 14.dp())
-                val shape = GradientDrawable().apply { cornerRadius = 16 * dp; this.colors = colors; setStroke(1.dp(), 0x40FFFFFF) }
-                background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), shape, null)
-                addView(SuitIcons(this@MainActivity, icons), LinearLayout.LayoutParams(-1, -2))
-                addSpaced(text(variantName(t, v), 17f, bold = true).apply { gravity = Gravity.CENTER }, 8)
+                setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+                background = RippleDrawable(ColorStateList.valueOf(withAlpha(Palette.GOLD, 60)), glassTile(v == current), null)
+                addView(SuitIcons(this@MainActivity, icons, alignEnd = true, sizeDp = 16), LinearLayout.LayoutParams(-1, -2))
                 val sub = variantSub(t, v)
-                if (sub.isNotEmpty()) addView(text(sub, 12f, color = 0xCCFFFFFF.toInt()).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
-                addSpaced(text(getString(R.string.win_rate_short, "${st.winRate}%"), 11f, color = 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER }, 8)
+                addView(text(if (t.variants.size > 1 && t == GameType.SPIDER) sub else variantName(t, v), 20f, bold = true), LinearLayout.LayoutParams(-1, -2))
+                addView(smallCaps(if (t == GameType.SPIDER) variantName(t, v) else sub.ifEmpty { gameName(t) }, 9f, spacing = 0.18f).apply { maxLines = 1 }, LinearLayout.LayoutParams(-1, -2))
+                addSpaced(text(getString(R.string.win_rate_short, "${st.winRate}%"), 11f, color = Palette.MUTED), 10)
                 val best = if (st.bestTimeMs > 0) GameView.formatTime(st.bestTimeMs) else "—"
-                addView(text(getString(R.string.best, best), 11f, color = 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
+                addView(text(getString(R.string.best, best), 11f, color = Palette.MUTED), LinearLayout.LayoutParams(-1, -2))
+                if (v == current) addSpaced(smallCaps("● " + getString(R.string.saved), 8.5f, color = Palette.GOLD_LIGHT, spacing = 0.2f), 6)
                 isClickable = true
                 setOnClickListener {
                     sound.play(Sfx.CLICK)
                     confirmNew(t, R.string.abandon_title) { startNewGame(t, v) }
                 }
             }
-            tiles.addView(tile, LinearLayout.LayoutParams(124.dp(), -2).apply { marginStart = if (i == 0) 0 else 10.dp() })
+            pressable(tile)
+            tiles.addView(tile, LinearLayout.LayoutParams(136.dp(), -2).apply { marginStart = if (i == 0) 0 else 10.dp() })
         }
         return tiles
     }
@@ -665,7 +685,7 @@ class MainActivity : Activity(), GameView.Listener {
     private fun showModePicker(t: GameType) {
         val p = panel()
         p.addView(text(gameName(t), 22f, bold = true))
-        p.addView(text(getString(R.string.choose_mode), 13f, color = 0xB3FFFFFF.toInt()))
+        p.addView(text(getString(R.string.choose_mode), 13f, color = Palette.MUTED))
         p.addSpaced(modeTiles(t), 14, -2)
         showOverlay(p)
     }
@@ -681,7 +701,7 @@ class MainActivity : Activity(), GameView.Listener {
             if (g.type.variants.size > 1) "${variantName(g.type, g.variant)} · ${variantSub(g.type, g.variant)}" else null,
             if (g.type == GameType.FREECELL) getString(R.string.deal_no, g.seed.toInt()) else null,
         ).joinToString(" · ")
-        if (sub.isNotEmpty()) left.addView(text(sub, 13f, color = 0xB3FFFFFF.toInt()))
+        if (sub.isNotEmpty()) left.addView(text(sub, 13f, color = Palette.MUTED))
         left.addSpaced(button(getString(R.string.resume), primary = true) { closeOverlay() }, 14)
         left.addSpaced(button(getString(R.string.restart)) {
             confirmNew(g.type, R.string.restart_title) { startNewGame(g.type, g.variant, g.seed) }
@@ -694,7 +714,7 @@ class MainActivity : Activity(), GameView.Listener {
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         right.addView(text(getString(R.string.new_game), 18f, bold = true))
-        right.addView(text(getString(R.string.choose_mode), 13f, color = 0xB3FFFFFF.toInt()))
+        right.addView(text(getString(R.string.choose_mode), 13f, color = Palette.MUTED))
         right.addSpaced(modeTiles(g.type), 12, -2)
         content.addView(right, LinearLayout.LayoutParams(-2, -2).apply { marginStart = 28.dp() })
         showOverlay(p)
@@ -703,7 +723,7 @@ class MainActivity : Activity(), GameView.Listener {
     private fun showConfirm(title: String, message: String, onOk: () -> Unit) {
         val p = panel(380)
         p.addView(text(title, 20f, bold = true))
-        p.addSpaced(text(message, 14f, color = 0xCCFFFFFF.toInt()))
+        p.addSpaced(text(message, 14f, color = Palette.MUTED))
         p.addSpaced(buttonRow(
             button(getString(R.string.cancel)) { closeOverlay() },
             button(getString(R.string.ok), primary = true) { closeOverlay(); onOk() },
@@ -725,7 +745,7 @@ class MainActivity : Activity(), GameView.Listener {
             for ((t, v) in chipViews) {
                 v.background = GradientDrawable().apply {
                     cornerRadius = 16 * dp
-                    if (t == current) setColor(0xFFFFC83D.toInt()) else { setColor(0x1FFFFFFF); setStroke(1.dp(), 0x40FFFFFF) }
+                    if (t == current) setColor(Palette.GOLD) else { setColor(0x1FFFFFFF); setStroke(1.dp(), 0x40FFFFFF) }
                 }
                 v.setTextColor(if (t == current) 0xFF1D1A10.toInt() else Color.WHITE)
             }
@@ -735,8 +755,8 @@ class MainActivity : Activity(), GameView.Listener {
             val colW = if (variants.size == 1) 110 else 96
             fun row(label: String, values: List<String>, header: Boolean = false) {
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 4.dp(), 0, 4.dp()) }
-                r.addView(text(label, 14f, color = if (header) 0xFFFFC83D.toInt() else 0xCCFFFFFF.toInt(), bold = header), LinearLayout.LayoutParams(170.dp(), -2))
-                for (v in values) r.addView(text(v, 14f, bold = true, color = if (header) 0xFFFFC83D.toInt() else Color.WHITE).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(colW.dp(), -2))
+                r.addView(text(label, 14f, color = if (header) Palette.GOLD else Palette.MUTED, bold = header), LinearLayout.LayoutParams(170.dp(), -2))
+                for (v in values) r.addView(text(v, 14f, bold = true, color = if (header) Palette.GOLD else Color.WHITE).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(colW.dp(), -2))
                 table.addView(r)
             }
             fun t(ms: Long) = if (ms > 0) GameView.formatTime(ms) else "—"
@@ -785,8 +805,8 @@ class MainActivity : Activity(), GameView.Listener {
                 textSize = 15f
                 setTextColor(Color.WHITE)
                 isChecked = value
-                thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFFFFC83D.toInt(), 0xFFBBBBBB.toInt()))
-                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0x88FFC83D.toInt(), 0x55FFFFFF))
+                thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Palette.GOLD, 0xFFBBBBBB.toInt()))
+                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(withAlpha(Palette.GOLD, 0x88), 0x55FFFFFF))
                 setOnCheckedChangeListener { _, v -> set(v); applySettings(); sound.play(Sfx.CLICK) }
             }
             body.addSpaced(sw, 6)
@@ -802,11 +822,11 @@ class MainActivity : Activity(), GameView.Listener {
             val v = View(this).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(t.feltCenter, t.feltEdge)).apply {
                     cornerRadius = 10 * dp
-                    setStroke(if (i == prefs.theme) 3.dp() else 1.dp(), if (i == prefs.theme) 0xFFFFC83D.toInt() else 0x55FFFFFF)
+                    setStroke(if (i == prefs.theme) 3.dp() else 1.dp(), if (i == prefs.theme) Palette.GOLD else 0x55FFFFFF)
                 }
                 setOnClickListener {
                     prefs.theme = i; applySettings(); sound.play(Sfx.CLICK)
-                    themeViews.forEachIndexed { k, tv -> (tv.background as GradientDrawable).setStroke(if (k == i) 3.dp() else 1.dp(), if (k == i) 0xFFFFC83D.toInt() else 0x55FFFFFF) }
+                    themeViews.forEachIndexed { k, tv -> (tv.background as GradientDrawable).setStroke(if (k == i) 3.dp() else 1.dp(), if (k == i) Palette.GOLD else 0x55FFFFFF) }
                 }
             }
             themeViews.add(v)
@@ -822,10 +842,10 @@ class MainActivity : Activity(), GameView.Listener {
             val iv = ImageView(this).apply {
                 setImageBitmap(previewRenderer.renderBackPreview(i, 46.dp(), 64.dp()))
                 setPadding(3.dp(), 3.dp(), 3.dp(), 3.dp())
-                background = GradientDrawable().apply { cornerRadius = 8 * dp; setStroke(3.dp(), if (i == prefs.back) 0xFFFFC83D.toInt() else Color.TRANSPARENT) }
+                background = GradientDrawable().apply { cornerRadius = 8 * dp; setStroke(3.dp(), if (i == prefs.back) Palette.GOLD else Color.TRANSPARENT) }
                 setOnClickListener {
                     prefs.back = i; applySettings(); sound.play(Sfx.FLIP)
-                    backViews.forEachIndexed { k, bv -> (bv.background as GradientDrawable).setStroke(3.dp(), if (k == i) 0xFFFFC83D.toInt() else Color.TRANSPARENT) }
+                    backViews.forEachIndexed { k, bv -> (bv.background as GradientDrawable).setStroke(3.dp(), if (k == i) Palette.GOLD else Color.TRANSPARENT) }
                     if (hubVisible) refreshHub()
                 }
             }
@@ -843,18 +863,45 @@ class MainActivity : Activity(), GameView.Listener {
         }
     }
 
-    private fun showRules(t: GameType) {
+    private fun chipRow(initial: GameType, onSelect: (GameType) -> Unit): HorizontalScrollView {
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val views = HashMap<GameType, TextView>()
+        fun paint(current: GameType) {
+            for ((t, v) in views) {
+                v.background = GradientDrawable().apply {
+                    cornerRadius = 16 * dp
+                    if (t == current) { colors = intArrayOf(Palette.GOLD_LIGHT, Palette.GOLD); orientation = GradientDrawable.Orientation.TOP_BOTTOM }
+                    else { setColor(0x26000000); setStroke(1.dp(), withAlpha(Palette.GOLD, 110)) }
+                }
+                v.setTextColor(if (t == current) 0xFF2A2010.toInt() else Palette.IVORY)
+            }
+        }
+        for (t in GameType.entries) {
+            val chip = text(gameName(t), 13f, bold = true).apply {
+                setPadding(14.dp(), 6.dp(), 14.dp(), 6.dp())
+                setOnClickListener { sound.play(Sfx.CLICK); paint(t); onSelect(t) }
+            }
+            views[t] = chip
+            chips.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = 8.dp() })
+        }
+        paint(initial)
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
+    }
+
+    private fun showRules(initial: GameType) {
         val p = panel()
-        p.addView(text("${gameName(t)} · ${getString(R.string.how_to_play)}", 20f, bold = true))
+        p.addView(text(getString(R.string.how_to_play), 22f, bold = true))
+        val rules = text(rulesText(initial), 14f, color = Palette.IVORY).apply { setLineSpacing(0f, 1.25f) }
+        p.addSpaced(chipRow(initial) { rules.text = rulesText(it) }, 10)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(text(rulesText(t), 14f, color = 0xDDFFFFFF.toInt()).apply { setLineSpacing(0f, 1.25f) })
-        body.addSpaced(text(getString(R.string.controls_text), 13f, color = 0xFFFFC83D.toInt()).apply { setLineSpacing(0f, 1.2f) }, 14)
+        body.addView(rules)
+        body.addSpaced(text(getString(R.string.controls_text), 13f, color = Palette.GOLD).apply { setLineSpacing(0f, 1.2f) }, 14)
         p.addSpaced(ScrollView(this).apply { addView(body) }, 10)
-        (p.getChildAt(1).layoutParams as LinearLayout.LayoutParams).apply { height = 0; weight = 1f }
+        (p.getChildAt(2).layoutParams as LinearLayout.LayoutParams).apply { height = 0; weight = 1f }
         p.addSpaced(buttonRow(button(getString(R.string.close), primary = true) { closeOverlay() }), 14)
         showOverlay(p)
         p.layoutParams = (p.layoutParams as FrameLayout.LayoutParams).apply {
-            width = 600.dp(); height = resources.displayMetrics.heightPixels - 40.dp()
+            width = 620.dp(); height = resources.displayMetrics.heightPixels - 40.dp()
         }
     }
 
@@ -863,7 +910,7 @@ class MainActivity : Activity(), GameView.Listener {
         val g = game ?: return
         val p = panel(440)
         p.addView(text(getString(R.string.no_moves_title), 20f, bold = true))
-        p.addSpaced(text(getString(R.string.no_moves_msg), 14f, color = 0xCCFFFFFF.toInt()))
+        p.addSpaced(text(getString(R.string.no_moves_msg), 14f, color = Palette.MUTED))
         val undoBtn = button(getString(R.string.undo)) { closeOverlay(); gameView.undo() }
         p.addSpaced(buttonRow(
             button(getString(R.string.keep_playing)) { closeOverlay() },
@@ -881,22 +928,22 @@ class MainActivity : Activity(), GameView.Listener {
         if (overlays.isNotEmpty() || hubVisible) return
         val p = panel(480)
         p.gravity = Gravity.CENTER_HORIZONTAL
-        p.addView(text(getString(R.string.you_win), 30f, bold = true, color = 0xFFFFC83D.toInt()).apply { gravity = Gravity.CENTER })
+        p.addView(text(getString(R.string.you_win), 30f, bold = true, color = Palette.GOLD).apply { gravity = Gravity.CENTER })
         val mode = if (info.type.variants.size > 1) "${gameName(info.type)} · ${variantName(info.type, info.variant)}" else gameName(info.type)
-        p.addView(text(mode, 13f, color = 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER })
+        p.addView(text(mode, 13f, color = Palette.MUTED).apply { gravity = Gravity.CENTER })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun stat(label: Int, value: String, record: Boolean) {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            col.addView(text(getString(label), 12f, color = 0xB3FFFFFF.toInt()))
+            col.addView(text(getString(label), 12f, color = Palette.MUTED))
             col.addView(text(value, 24f, bold = true))
-            col.addView(text(if (record) getString(R.string.new_record) else " ", 11f, bold = true, color = 0xFFFFC83D.toInt()))
+            col.addView(text(if (record) getString(R.string.new_record) else " ", 11f, bold = true, color = Palette.GOLD))
             row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         }
         stat(R.string.time, GameView.formatTime(info.time), info.bestTime)
         stat(R.string.score, info.score.toString(), info.bestScore)
         stat(R.string.moves, info.moves.toString(), false)
         p.addSpaced(row, 16)
-        if (info.bonus > 0) p.addView(text(getString(R.string.time_bonus, info.bonus), 13f, color = 0xCCFFFFFF.toInt()).apply { gravity = Gravity.CENTER })
+        if (info.bonus > 0) p.addView(text(getString(R.string.time_bonus, info.bonus), 13f, color = Palette.MUTED).apply { gravity = Gravity.CENTER })
         p.addSpaced(buttonRow(
             button(getString(R.string.home)) { showHub() },
             button(getString(R.string.new_game), primary = true) { startNewGame(info.type, info.variant) },

@@ -80,4 +80,16 @@
     <string name="rules_freecell">Goal: move all cards to the four foundations (top right), building each suit from Ace to King.\n\n• All cards are dealt face up into eight columns.\n• Build down in the columns in alternating colours.\n• The four free cells (top left) each hold one card.\n• You can move a run of cards at once if there are enough free cells and empty columns to make it possible one card at a time.\n• Any card can go into an empty column.\n• Cards that are no longer needed are moved to the foundations automatically.\n\nEvery deal is numbered; nearly all of them can be won.</string>
     <string name="rules_pyramid">Goal: clear all 28 cards from the pyramid.\n\n• Remove pairs of uncovered cards that add up to 13. Jack = 11, Queen = 12, King = 13 and is removed on its own with a single tap.\n• A card is available once no cards overlap it from below.\n• Tap the stock to turn up a card onto the waste. The top waste card can be paired with the pyramid.\n• You can go through the stock three times in total.\n\nTap a card to select it, then tap its partner. Scoring: +10 per pair, +5 per King, +500 for clearing the pyramid.</string>
     <string name="rules_tripeaks">Goal: clear all three peaks.\n\n• Tap an uncovered card that is one rank higher or lower than the waste card to move it onto the waste. Suits do not matter and King and Ace connect.\n• Cards turn face up once nothing covers them.\n• When no card can be played, tap the stock to turn up a new waste card.\n\nScoring: every card in an unbroken chain is worth more than the last (100, 150, 200…). Drawing from the stock ends the chain. Each peak top is worth an extra 1000, and cards left in the stock give a bonus when you win.</string>
+    <string name="hub_title">Solitaire</string>
+    <string name="hub_collection">Collection</string>
+    <string name="hub_tagline">Five timeless card games, refined for today.</string>
+    <string name="brand">SlimeNull Games</string>
+    <string name="select_game">Select your game</string>
+    <string name="saved">Saved</string>
+    <string name="sets">Sets</string>
+    <string name="stock">Stock</string>
+    <string name="foundation_short">Home</string>
+    <string name="free_cells">Cells</string>
+    <string name="passes">Passes</string>
+    <string name="streak">Streak</string>
 </resources>

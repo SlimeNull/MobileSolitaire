@@ -79,26 +79,39 @@ object Suits {
     }
 }
 
+/** Shared "classic table" palette: ivory cards, antique gold trim, deep felt. */
+object Palette {
+    const val GOLD = 0xFFD9B160.toInt()
+    const val GOLD_LIGHT = 0xFFF6E3AE.toInt()
+    const val GOLD_DARK = 0xFFA9823A.toInt()
+    const val IVORY = 0xFFFAF5E8.toInt()
+    const val IVORY_SHADE = 0xFFEEE4CC.toInt()
+    const val CARD_EDGE = 0xFFC9B88E.toInt()
+    const val RED = 0xFFBE2338.toInt()
+    const val INK = 0xFF19223A.toInt()
+    const val PANEL_TOP = 0xF2132E27.toInt()
+    const val PANEL_BOTTOM = 0xF20A1A16.toInt()
+    const val MUTED = 0xB3E9DFC4.toInt()
+}
+
 class Theme(val name: String, val feltCenter: Int, val feltEdge: Int)
 class CardBack(val base: Int, val light: Int, val pattern: Int)
 
 val THEMES = listOf(
-    Theme("emerald", 0xFF2C8C58.toInt(), 0xFF0C3F25.toInt()),
-    Theme("ocean", 0xFF2D79A6.toInt(), 0xFF0A2B47.toInt()),
-    Theme("plum", 0xFF7552A3.toInt(), 0xFF26173D.toInt()),
-    Theme("ember", 0xFF9C4A2E.toInt(), 0xFF3A160C.toInt()),
+    Theme("emerald", 0xFF1E5E4C.toInt(), 0xFF071E19.toInt()),
+    Theme("ocean", 0xFF1D4D6E.toInt(), 0xFF06172A.toInt()),
+    Theme("plum", 0xFF4B2E5E.toInt(), 0xFF170C21.toInt()),
+    Theme("ember", 0xFF6B2C22.toInt(), 0xFF1E0905.toInt()),
 )
 
 val BACKS = listOf(
-    CardBack(0xFF1E3A8A.toInt(), 0xFF3558B8.toInt(), 0),
-    CardBack(0xFFA3172A.toInt(), 0xFFD0384A.toInt(), 1),
-    CardBack(0xFF16613A.toInt(), 0xFF2E8C57.toInt(), 2),
-    CardBack(0xFF3B2A63.toInt(), 0xFF6A51A8.toInt(), 3),
+    CardBack(0xFF17254A.toInt(), 0xFF2B3F73.toInt(), 0),
+    CardBack(0xFF5E1222.toInt(), 0xFF8C2238.toInt(), 1),
+    CardBack(0xFF0F3B2F.toInt(), 0xFF1C5C49.toInt(), 2),
+    CardBack(0xFF2C1C47.toInt(), 0xFF4A3373.toInt(), 3),
 )
 
 private val RANK_LABELS = arrayOf("", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
-private const val RED = 0xFFD12B2B.toInt()
-private const val BLACK = 0xFF1C1F24.toInt()
 
 /** Pip layout for 2..10 in a normalized grid (x 0..1, y 0..1). */
 private val PIPS: Map<Int, List<Pair<Float, Float>>> = mapOf(
@@ -126,7 +139,7 @@ class CardRenderer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         textAlign = Paint.Align.LEFT
     }
 
@@ -138,7 +151,7 @@ class CardRenderer {
             shadow?.recycle(); shadow = null
         }
         width = w; height = h
-        radius = w * 0.075f
+        radius = w * 0.08f
         backIndex = back
         this.back?.recycle(); this.back = null
     }
@@ -153,7 +166,7 @@ class CardRenderer {
         val bmp = Bitmap.createBitmap((width + shadowPad * 2).toInt(), (height + shadowPad * 2).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(110, 0, 0, 0)
+            color = Color.argb(120, 0, 0, 0)
             maskFilter = BlurMaskFilter(shadowPad * 0.6f, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawRoundRect(RectF(shadowPad, shadowPad, shadowPad + width, shadowPad + height), radius, radius, p)
@@ -161,9 +174,18 @@ class CardRenderer {
         return bmp
     }
 
+    /** Standalone face for decorative use (home screen fan). */
+    fun renderFacePreview(card: Card, w: Int, h: Int): Bitmap {
+        val saved = Triple(width, height, radius)
+        width = w; height = h; radius = w * 0.08f
+        val bmp = renderFace(card)
+        width = saved.first; height = saved.second; radius = saved.third
+        return bmp
+    }
+
     fun renderBackPreview(index: Int, w: Int, h: Int): Bitmap {
         val saved = Triple(width, height, radius)
-        width = w; height = h; radius = w * 0.075f
+        width = w; height = h; radius = w * 0.08f
         val bmp = renderBack(BACKS[index])
         width = saved.first; height = saved.second; radius = saved.third
         return bmp
@@ -175,37 +197,45 @@ class CardRenderer {
         val c = Canvas(bmp)
         val rect = RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(0f, 0f, 0f, h, 0xFFFFFFFF.toInt(), 0xFFF1F1EC.toInt(), Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, w * 0.3f, h, Palette.IVORY, Palette.IVORY_SHADE, Shader.TileMode.CLAMP)
         c.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = maxOf(1f, w * 0.008f)
-        paint.color = 0xFF8D949C.toInt()
+        paint.strokeWidth = maxOf(1f, w * 0.01f)
+        paint.color = Palette.CARD_EDGE
         c.drawRoundRect(rect, radius, radius, paint)
         paint.style = Paint.Style.FILL
 
-        val color = if (card.isRed) RED else BLACK
+        val color = if (card.isRed) Palette.RED else Palette.INK
         paint.color = color
         text.color = color
 
-        // Top index strip: rank on the left, suit on the right — readable when the card is mostly covered.
+        // Index strip: serif rank on the left, suit on the right — readable when the card is mostly covered.
         val label = RANK_LABELS[card.rank]
-        text.textSize = w * 0.34f
-        text.textScaleX = if (label.length > 1) 0.78f else 1f
-        c.drawText(label, w * 0.07f, w * 0.31f, text)
-        Suits.draw(c, card.suit, w * 0.80f, w * 0.18f, w * 0.24f, paint)
+        text.textSize = w * 0.36f
+        text.textScaleX = if (label.length > 1) 0.8f else 1f
+        c.drawText(label, w * 0.08f, w * 0.33f, text)
+        Suits.draw(c, card.suit, w * 0.80f, w * 0.2f, w * 0.22f, paint)
         text.textScaleX = 1f
 
-        val top = h * 0.30f
-        val bottom = h * 0.84f
+        val top = h * 0.31f
+        val bottom = h * 0.86f
         when {
             card.rank == 1 -> {
-                val size = w * (if (card.suit == SPADES) 0.56f else 0.44f)
-                Suits.draw(c, card.suit, w / 2, (top + bottom) / 2 + h * 0.02f, size, paint)
+                val size = w * 0.5f
+                val cy = (top + bottom) / 2 + h * 0.02f
+                // Ace gets a fine gold ring like an engraved seal.
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = w * 0.012f
+                paint.color = Palette.GOLD
+                c.drawCircle(w / 2, cy, size * 0.78f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = color
+                Suits.draw(c, card.suit, w / 2, cy, size, paint)
             }
             card.rank <= 10 -> {
                 val pip = w * 0.19f
-                val x0 = w * 0.31f; val x1 = w * 0.69f
+                val x0 = w * 0.3f; val x1 = w * 0.7f
                 val y0 = top + pip * 0.45f; val y1 = bottom - pip * 0.2f
                 for ((px, py) in PIPS.getValue(card.rank)) {
                     Suits.draw(c, card.suit, x0 + (x1 - x0) * px, y0 + (y1 - y0) * py, pip, paint, flipped = py > 0.55f)
@@ -217,63 +247,70 @@ class CardRenderer {
     }
 
     private fun drawCourt(c: Canvas, card: Card, w: Float, h: Float, top: Float, color: Int) {
-        val frame = RectF(w * 0.16f, top, w * 0.84f, h * 0.9f)
+        val frame = RectF(w * 0.15f, top, w * 0.85f, h * 0.91f)
         val tint = when (card.rank) {
-            13 -> 0xFFFFF1C9.toInt()
-            12 -> 0xFFFDE3EA.toInt()
-            else -> 0xFFE2EEFB.toInt()
+            13 -> 0xFFF8EBC8.toInt()
+            12 -> 0xFFF7E2E0.toInt()
+            else -> 0xFFE4EAF2.toInt()
         }
+        val r = w * 0.04f
         paint.color = tint
-        c.drawRoundRect(frame, w * 0.05f, w * 0.05f, paint)
+        c.drawRoundRect(frame, r, r, paint)
+        // Fine lattice inside the frame
+        c.save()
+        c.clipRect(frame)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = w * 0.02f
-        paint.color = color
-        c.drawRoundRect(frame, w * 0.05f, w * 0.05f, paint)
+        paint.strokeWidth = w * 0.006f
+        paint.color = Color.argb(40, Color.red(color), Color.green(color), Color.blue(color))
+        val step = w * 0.09f
+        var x = frame.left - frame.height()
+        while (x < frame.right) {
+            c.drawLine(x, frame.bottom, x + frame.height(), frame.top, paint)
+            c.drawLine(x, frame.top, x + frame.height(), frame.bottom, paint)
+            x += step
+        }
+        c.restore()
+        // Gold double frame
+        paint.strokeWidth = w * 0.022f
+        paint.color = Palette.GOLD
+        c.drawRoundRect(frame, r, r, paint)
         paint.strokeWidth = w * 0.008f
-        val inset = w * 0.035f
-        c.drawRoundRect(RectF(frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset), w * 0.03f, w * 0.03f, paint)
+        paint.color = Palette.GOLD_DARK
+        val inset = w * 0.04f
+        c.drawRoundRect(RectF(frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset), r * 0.7f, r * 0.7f, paint)
         paint.style = Paint.Style.FILL
 
-        // Crown / ornament per rank
+        // Crown / ornament per rank, mirrored at the bottom like a double-headed court card.
         val cx = frame.centerX()
-        val ornamentY = frame.top + frame.height() * 0.22f
-        paint.color = 0xFFE0A526.toInt()
-        val o = Path()
-        val ow = frame.width() * 0.42f
-        val oh = frame.height() * 0.13f
-        when (card.rank) {
-            13 -> { // crown with three points
-                o.moveTo(cx - ow / 2, ornamentY + oh / 2)
-                o.lineTo(cx - ow / 2, ornamentY - oh / 2)
-                o.lineTo(cx - ow / 4, ornamentY)
-                o.lineTo(cx, ornamentY - oh / 1.4f)
-                o.lineTo(cx + ow / 4, ornamentY)
-                o.lineTo(cx + ow / 2, ornamentY - oh / 2)
-                o.lineTo(cx + ow / 2, ornamentY + oh / 2)
-                o.close()
+        fun ornament(y: Float, flip: Boolean) {
+            val o = Path()
+            val ow = frame.width() * 0.4f
+            val oh = frame.height() * 0.1f * (if (flip) -1 else 1)
+            when (card.rank) {
+                13 -> {
+                    o.moveTo(cx - ow / 2, y + oh / 2); o.lineTo(cx - ow / 2, y - oh / 2); o.lineTo(cx - ow / 4, y)
+                    o.lineTo(cx, y - oh / 1.3f); o.lineTo(cx + ow / 4, y); o.lineTo(cx + ow / 2, y - oh / 2); o.lineTo(cx + ow / 2, y + oh / 2)
+                }
+                12 -> { o.moveTo(cx - ow / 2, y + oh / 2); o.quadTo(cx, y - oh * 1.3f, cx + ow / 2, y + oh / 2) }
+                else -> { o.moveTo(cx, y - oh / 1.1f); o.lineTo(cx + ow / 3, y + oh / 3); o.lineTo(cx, y + oh / 1.5f); o.lineTo(cx - ow / 3, y + oh / 3) }
             }
-            12 -> { // tiara arc
-                o.moveTo(cx - ow / 2, ornamentY + oh / 2)
-                o.quadTo(cx, ornamentY - oh * 1.2f, cx + ow / 2, ornamentY + oh / 2)
-                o.close()
-            }
-            else -> { // feather / diamond
-                o.moveTo(cx, ornamentY - oh / 1.2f)
-                o.lineTo(cx + ow / 3, ornamentY + oh / 3)
-                o.lineTo(cx, ornamentY + oh / 1.5f)
-                o.lineTo(cx - ow / 3, ornamentY + oh / 3)
-                o.close()
-            }
+            o.close()
+            paint.color = Palette.GOLD
+            c.drawPath(o, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = w * 0.006f
+            paint.color = Palette.GOLD_DARK
+            c.drawPath(o, paint)
+            paint.style = Paint.Style.FILL
         }
-        c.drawPath(o, paint)
+        ornament(frame.top + frame.height() * 0.16f, false)
+        ornament(frame.bottom - frame.height() * 0.16f, true)
 
         text.color = color
         text.textAlign = Paint.Align.CENTER
-        text.textSize = frame.width() * 0.62f
-        c.drawText(RANK_LABELS[card.rank], cx, frame.top + frame.height() * 0.70f, text)
+        text.textSize = frame.width() * 0.6f
+        c.drawText(RANK_LABELS[card.rank], cx, frame.centerY() + frame.width() * 0.2f, text)
         text.textAlign = Paint.Align.LEFT
-        paint.color = color
-        Suits.draw(c, card.suit, cx, frame.bottom - frame.height() * 0.13f, frame.width() * 0.22f, paint)
     }
 
     private fun renderBack(back: CardBack): Bitmap {
@@ -282,34 +319,30 @@ class CardRenderer {
         val c = Canvas(bmp)
         val rect = RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
-        c.drawRoundRect(rect, radius, radius, paint)
-        val inner = RectF(w * 0.07f, w * 0.07f, w * 0.93f, h - w * 0.07f)
         paint.shader = LinearGradient(0f, 0f, w, h, back.light, back.base, Shader.TileMode.CLAMP)
-        c.drawRoundRect(inner, radius * 0.6f, radius * 0.6f, paint)
+        c.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
+        val inner = RectF(w * 0.08f, w * 0.08f, w * 0.92f, h - w * 0.08f)
 
         c.save()
         val clip = Path().apply { addRoundRect(inner, radius * 0.6f, radius * 0.6f, Path.Direction.CW) }
         c.clipPath(clip)
-        paint.color = Color.argb(70, 255, 255, 255)
+        paint.color = Color.argb(55, Color.red(Palette.GOLD), Color.green(Palette.GOLD), Color.blue(Palette.GOLD))
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = w * 0.012f
-        val step = w * 0.14f
+        paint.strokeWidth = w * 0.01f
+        val step = w * 0.13f
         when (back.pattern) {
             0 -> { // lattice
                 var x = -h
-                while (x < w + h) {
-                    c.drawLine(x, 0f, x + h, h, paint); c.drawLine(x + h, 0f, x, h, paint); x += step
-                }
+                while (x < w + h) { c.drawLine(x, 0f, x + h, h, paint); c.drawLine(x + h, 0f, x, h, paint); x += step }
             }
-            1 -> { // nested diamonds
+            1 -> { // diamonds
                 paint.style = Paint.Style.FILL
                 var y = 0f; var row = 0
                 while (y < h + step) {
                     var x = if (row % 2 == 0) 0f else step / 2
                     while (x < w + step) {
-                        val d = Path(); d.moveTo(x, y - step * 0.3f); d.lineTo(x + step * 0.22f, y); d.lineTo(x, y + step * 0.3f); d.lineTo(x - step * 0.22f, y); d.close()
+                        val d = Path(); d.moveTo(x, y - step * 0.3f); d.lineTo(x + step * 0.2f, y); d.lineTo(x, y + step * 0.3f); d.lineTo(x - step * 0.2f, y); d.close()
                         c.drawPath(d, paint); x += step
                     }
                     y += step * 0.5f; row++
@@ -335,36 +368,32 @@ class CardRenderer {
         }
         c.restore()
 
-        // Center medallion with a spider-web motif
-        paint.style = Paint.Style.FILL
+        // Gold frame lines
+        paint.style = Paint.Style.STROKE
+        paint.color = Palette.GOLD
+        paint.strokeWidth = w * 0.016f
+        c.drawRoundRect(inner, radius * 0.6f, radius * 0.6f, paint)
+        paint.strokeWidth = w * 0.006f
+        val inner2 = RectF(inner.left + w * 0.04f, inner.top + w * 0.04f, inner.right - w * 0.04f, inner.bottom - w * 0.04f)
+        c.drawRoundRect(inner2, radius * 0.4f, radius * 0.4f, paint)
+
+        // Centre medallion with a spade
         val cx = w / 2; val cy = h / 2; val r = w * 0.2f
+        paint.style = Paint.Style.FILL
         paint.color = back.base
         c.drawCircle(cx, cy, r, paint)
         paint.style = Paint.Style.STROKE
-        paint.color = Color.argb(200, 255, 255, 255)
+        paint.color = Palette.GOLD
         paint.strokeWidth = w * 0.014f
         c.drawCircle(cx, cy, r, paint)
-        paint.strokeWidth = w * 0.008f
-        for (i in 0 until 8) {
-            val a = Math.toRadians(i * 45.0)
-            c.drawLine(cx, cy, cx + (r * Math.cos(a)).toFloat(), cy + (r * Math.sin(a)).toFloat(), paint)
-        }
-        for (k in 1..2) {
-            val rr = r * k / 3f
-            val web = Path()
-            for (i in 0..8) {
-                val a = Math.toRadians(i * 45.0)
-                val x = cx + (rr * Math.cos(a)).toFloat(); val y = cy + (rr * Math.sin(a)).toFloat()
-                if (i == 0) web.moveTo(x, y) else web.lineTo(x, y)
-            }
-            c.drawPath(web, paint)
-        }
+        paint.strokeWidth = w * 0.006f
+        c.drawCircle(cx, cy, r * 0.82f, paint)
+        paint.style = Paint.Style.FILL
+        Suits.draw(c, SPADES, cx, cy, r * 0.95f, paint)
+
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = w * 0.01f
-        paint.color = Color.argb(160, 255, 255, 255)
-        c.drawRoundRect(inner, radius * 0.6f, radius * 0.6f, paint)
-        paint.color = 0xFF8D949C.toInt()
-        paint.strokeWidth = maxOf(1f, w * 0.008f)
+        paint.color = Palette.GOLD_DARK
+        paint.strokeWidth = maxOf(1f, w * 0.01f)
         c.drawRoundRect(rect, radius, radius, paint)
         paint.style = Paint.Style.FILL
         return bmp

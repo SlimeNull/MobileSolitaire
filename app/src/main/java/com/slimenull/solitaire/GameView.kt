@@ -20,6 +20,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import com.slimenull.solitaire.game.CardGame
+import com.slimenull.solitaire.game.FreeCellGame
+import com.slimenull.solitaire.game.KlondikeGame
+import com.slimenull.solitaire.game.SPADES
+import com.slimenull.solitaire.game.SpiderGame
 import com.slimenull.solitaire.game.Hint
 import com.slimenull.solitaire.game.MoveResult
 import com.slimenull.solitaire.game.PileKind
@@ -53,6 +57,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     var game: CardGame? = null
         private set
     var title = ""
+    var subtitle = ""
     var vibrate = true
     var showHud = true
         set(v) { field = v; invalidate() }
@@ -93,11 +98,14 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private val bgPaint = Paint()
     private val feltPaint = Paint()
     private val cardPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    private val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(90, 255, 255, 255) }
-    private val slotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(28, 0, 0, 0) }
+    private val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = withAlpha(Palette.GOLD, 80) }
+    private val slotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(40, 0, 0, 0) }
+    private val vignettePaint = Paint()
+    private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val selFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 80, 190, 255) }
-    private val selStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF5CC8FF.toInt() }
+    private val selFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 255, 222, 140) }
+    private val selStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Palette.GOLD_LIGHT }
     private val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = Color.WHITE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
@@ -238,16 +246,16 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun computeLayout() {
         if (width == 0 || height == 0) return
         val margin = 6 * dp
-        barHeight = 46 * dp
+        barHeight = 56 * dp
         val l = safe.left + margin
         val r = width - safe.right - margin
         val top = safe.top + 4 * dp
-        // Top bar buttons
-        val bw = 54 * dp; val bh = barHeight - 6 * dp
-        btnHome.rect.set(l, top, l + bw, top + bh)
-        btnMenu.rect.set(r - bw, top, r, top + bh)
-        btnUndo.rect.set(r - bw * 2 - 6 * dp, top, r - bw - 6 * dp, top + bh)
-        btnHint.rect.set(r - bw * 3 - 12 * dp, top, r - bw * 2 - 12 * dp, top + bh)
+        val bs = 40 * dp
+        val bcy = top + barHeight / 2 - 3 * dp
+        btnHome.rect.set(l + 4 * dp, bcy - bs / 2, l + 4 * dp + bs, bcy + bs / 2)
+        btnMenu.rect.set(r - bs - 4 * dp, bcy - bs / 2, r - 4 * dp, bcy + bs / 2)
+        btnUndo.rect.set(btnMenu.rect.left - bs - 10 * dp, bcy - bs / 2, btnMenu.rect.left - 10 * dp, bcy + bs / 2)
+        btnHint.rect.set(btnUndo.rect.left - bs - 10 * dp, bcy - bs / 2, btnUndo.rect.left - 10 * dp, bcy + bs / 2)
         area.set(l, top + barHeight + 2 * dp, r, height - safe.bottom - margin)
         val aw = 170 * dp; val ah = 42 * dp
         btnAuto.rect.set(area.centerX() - aw / 2, area.bottom - ah - 8 * dp, area.centerX() + aw / 2, area.bottom - 8 * dp)
@@ -690,17 +698,20 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun drawBackground(canvas: Canvas) {
         if (bgPaint.shader == null && width > 0) {
             val t = THEMES[themeIndex]
-            bgPaint.shader = RadialGradient(width / 2f, height * 0.42f, max(width, height) * 0.75f, t.feltCenter, t.feltEdge, Shader.TileMode.CLAMP)
-            val noise = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            bgPaint.shader = RadialGradient(width * 0.42f, height * 0.3f, max(width, height) * 0.85f, t.feltCenter, t.feltEdge, Shader.TileMode.CLAMP)
+            val noise = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
             val r = Random(7)
-            for (y in 0 until 96) for (x in 0 until 96) {
+            for (y in 0 until 128) for (x in 0 until 128) {
                 val v = r.nextInt(255)
-                noise.setPixel(x, y, Color.argb(r.nextInt(10), v, v, v))
+                noise.setPixel(x, y, Color.argb(r.nextInt(14), v, v, v))
             }
             feltPaint.shader = BitmapShader(noise, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            vignettePaint.shader = RadialGradient(width / 2f, height / 2f, max(width, height) * 0.72f,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(150, 0, 0, 0)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), feltPaint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vignettePaint)
     }
 
     private fun slotRect(canvas: Canvas, x: Float, y: Float) {
@@ -720,9 +731,9 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 SlotStyle.PLAIN, SlotStyle.CELL -> slotRect(canvas, geo.x, geo.y)
                 SlotStyle.FOUNDATION -> {
                     slotRect(canvas, geo.x, geo.y)
-                    textPaint.typeface = boldText
+                    textPaint.typeface = serifBold
                     textPaint.textSize = cw * 0.42f
-                    textPaint.color = Color.argb(60, 255, 255, 255)
+                    textPaint.color = withAlpha(Palette.GOLD, 70)
                     canvas.drawText("A", geo.x + cw / 2, geo.y + ch / 2 + cw * 0.15f, textPaint)
                 }
                 SlotStyle.STOCK -> {
@@ -743,7 +754,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun drawStockIcon(canvas: Canvas, geo: PileGeom, recycle: Boolean) {
         val cx = geo.x + cw / 2; val cy = geo.y + ch / 2
         iconPaint.strokeWidth = cw * 0.035f
-        iconPaint.color = Color.argb(130, 255, 255, 255)
+        iconPaint.color = withAlpha(Palette.GOLD, 150)
         val r = cw * 0.22f
         if (recycle) {
             canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 300f, false, iconPaint)
@@ -754,89 +765,134 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             canvas.drawCircle(cx, cy, r, iconPaint)
             canvas.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.7f, cy - r * 0.7f, iconPaint)
         }
-        iconPaint.color = Color.WHITE
+    }
+
+    /** Game-specific counters shown next to time/score/moves. */
+    private fun extraStats(g: CardGame): List<Pair<Int, String>> = when (g) {
+        is SpiderGame -> listOf(R.string.sets to "${g.completedRuns}/8", R.string.stock to g.stockPile.size.toString())
+        is KlondikeGame -> listOf(R.string.stock to g.stockPile.size.toString(), R.string.foundation_short to "${g.foundations.sumOf { it.size }}/52")
+        is FreeCellGame -> listOf(R.string.free_cells to "${g.cells.count { it.isEmpty() }}/4", R.string.foundation_short to "${g.foundations.sumOf { it.size }}/52")
+        is PyramidGame -> listOf(R.string.stock to g.stockPile.size.toString(), R.string.passes to g.recyclesLeft.toString())
+        is TriPeaksGame -> listOf(R.string.streak to g.streak.toString(), R.string.stock to g.stockPile.size.toString())
+        else -> emptyList()
     }
 
     private fun drawTopBar(canvas: Canvas, g: CardGame) {
         btnUndo.enabled = g.canUndo
-        fxPaint.color = Color.argb(70, 0, 0, 0)
-        canvas.drawRect(0f, 0f, width.toFloat(), area.top - 2 * dp, fxPaint)
+        // Soft dark fade instead of a hard bar
+        fxPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, area.top + 6 * dp, Color.argb(130, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, width.toFloat(), area.top + 6 * dp, fxPaint)
+        fxPaint.shader = null
         for (b in listOf(btnHome, btnHint, btnUndo, btnMenu)) drawButton(canvas, b)
+
         val cy = btnHome.rect.centerY()
+        val tx = btnHome.rect.right + 14 * dp
+        // Title: gold suit glyph + serif name, small-caps subtitle underneath
+        fxPaint.color = Palette.GOLD
+        Suits.draw(canvas, SPADES, tx + 8 * dp, cy - 6 * dp, 15 * dp, fxPaint)
         textPaint.textAlign = Paint.Align.LEFT
+        textPaint.typeface = serifBold
+        textPaint.textSize = 19 * dp
+        textPaint.letterSpacing = 0.04f
+        textPaint.color = Palette.IVORY
+        canvas.drawText(title, tx + 22 * dp, cy + 1 * dp, textPaint)
         textPaint.typeface = boldText
-        textPaint.textSize = 16 * dp
-        textPaint.color = Color.WHITE
-        canvas.drawText(title, btnHome.rect.right + 12 * dp, cy + 6 * dp, textPaint)
+        textPaint.textSize = 9.5f * dp
+        textPaint.letterSpacing = 0.22f
+        textPaint.color = Palette.GOLD
+        canvas.drawText(subtitle.uppercase(), tx + 1 * dp, cy + 16 * dp, textPaint)
+        textPaint.letterSpacing = 0f
         textPaint.textAlign = Paint.Align.CENTER
         if (!showHud) return
-        val items = listOf(
-            context.getString(R.string.score) to g.score.toString(),
-            context.getString(R.string.time) to formatTime(listener?.elapsedMs() ?: g.elapsedMs),
-            context.getString(R.string.moves) to g.moves.toString(),
-        )
-        val colW = 92 * dp
-        var x = width / 2f - colW
-        for ((label, value) in items) {
-            textPaint.typeface = plainText
-            textPaint.textSize = 11 * dp
-            textPaint.color = Color.argb(170, 255, 255, 255)
-            canvas.drawText(label, x, cy - 5 * dp, textPaint)
+
+        val items = ArrayList<Pair<String, String>>()
+        items.add(context.getString(R.string.time) to formatTime(listener?.elapsedMs() ?: g.elapsedMs))
+        items.add(context.getString(R.string.score) to g.score.toString())
+        items.add(context.getString(R.string.moves) to g.moves.toString())
+        extraStats(g).forEach { (res, v) -> items.add(context.getString(res) to v) }
+        val left = tx + 190 * dp
+        val right = btnHint.rect.left - 16 * dp
+        val colW = min(84 * dp, (right - left) / items.size)
+        var x = (left + right) / 2 - colW * (items.size - 1) / 2f
+        dividerPaint.color = withAlpha(Palette.GOLD, 55)
+        dividerPaint.strokeWidth = dp
+        items.forEachIndexed { i, (label, value) ->
+            if (i > 0) canvas.drawLine(x - colW / 2, cy - 14 * dp, x - colW / 2, cy + 14 * dp, dividerPaint)
             textPaint.typeface = boldText
-            textPaint.textSize = 17 * dp
-            textPaint.color = Color.WHITE
-            canvas.drawText(value, x, cy + 14 * dp, textPaint)
+            textPaint.textSize = 9 * dp
+            textPaint.letterSpacing = 0.2f
+            textPaint.color = withAlpha(Palette.GOLD, 210)
+            canvas.drawText(label.uppercase(), x, cy - 5 * dp, textPaint)
+            textPaint.letterSpacing = 0f
+            textPaint.typeface = serifBold
+            textPaint.textSize = 18 * dp
+            textPaint.color = Palette.IVORY
+            canvas.drawText(value, x, cy + 15 * dp, textPaint)
             x += colW
         }
     }
 
+    /** Round, gold-rimmed icon button. */
     private fun drawButton(canvas: Canvas, b: Button) {
         val r = b.rect
         val pressed = pressedButton === b
-        btnPaint.color = if (pressed) Color.argb(90, 255, 255, 255) else Color.argb(36, 255, 255, 255)
-        canvas.drawRoundRect(r, r.height() * 0.3f, r.height() * 0.3f, btnPaint)
-        val alpha = if (b.enabled) 255 else 90
-        iconPaint.color = Color.WHITE
-        iconPaint.alpha = alpha
-        iconPaint.strokeWidth = r.height() * 0.065f
-        val icx = r.centerX(); val icy = r.top + r.height() * 0.38f; val s = r.height() * 0.2f
+        val cx = r.centerX(); val cy = r.centerY(); val rad = r.width() / 2
+        btnPaint.style = Paint.Style.FILL
+        btnPaint.color = if (pressed) withAlpha(Palette.GOLD, 90) else Color.argb(90, 0, 0, 0)
+        canvas.drawCircle(cx, cy, rad, btnPaint)
+        btnPaint.style = Paint.Style.STROKE
+        btnPaint.strokeWidth = 1.4f * dp
+        btnPaint.color = withAlpha(Palette.GOLD, if (b.enabled) 200 else 80)
+        canvas.drawCircle(cx, cy, rad - dp, btnPaint)
+        btnPaint.style = Paint.Style.FILL
+        iconPaint.color = if (b.enabled) Palette.GOLD_LIGHT else withAlpha(Palette.GOLD_LIGHT, 90)
+        iconPaint.strokeWidth = 1.9f * dp
+        val s = rad * 0.42f
         when (b.icon) {
-            ICON_MENU -> for (k in -1..1) canvas.drawLine(icx - s, icy + k * s * 0.62f, icx + s, icy + k * s * 0.62f, iconPaint)
+            ICON_MENU -> {
+                canvas.drawLine(cx - s * 0.4f, cy - s * 0.7f, cx - s * 0.4f, cy + s * 0.7f, iconPaint)
+                canvas.drawLine(cx + s * 0.4f, cy - s * 0.7f, cx + s * 0.4f, cy + s * 0.7f, iconPaint)
+            }
             ICON_BACK -> {
-                canvas.drawLine(icx - s, icy, icx + s, icy, iconPaint)
-                canvas.drawLine(icx - s, icy, icx - s * 0.4f, icy - s * 0.6f, iconPaint)
-                canvas.drawLine(icx - s, icy, icx - s * 0.4f, icy + s * 0.6f, iconPaint)
+                canvas.drawLine(cx + s * 0.25f, cy - s * 0.75f, cx - s * 0.45f, cy, iconPaint)
+                canvas.drawLine(cx - s * 0.45f, cy, cx + s * 0.25f, cy + s * 0.75f, iconPaint)
             }
             ICON_UNDO -> {
-                val arc = RectF(icx - s, icy - s * 0.85f, icx + s, icy + s * 0.85f)
-                canvas.drawArc(arc, 200f, 250f, false, iconPaint)
-                val ax = icx - s * 0.94f; val ay = icy - s * 0.29f
-                canvas.drawLine(ax, ay, ax - s * 0.1f, ay - s * 0.6f, iconPaint)
-                canvas.drawLine(ax, ay, ax + s * 0.55f, ay - s * 0.15f, iconPaint)
+                val arc = RectF(cx - s * 0.8f, cy - s * 0.65f, cx + s * 0.8f, cy + s * 0.95f)
+                canvas.drawArc(arc, 190f, 240f, false, iconPaint)
+                val ax = cx - s * 0.79f; val ay = cy + s * 0.02f
+                canvas.drawLine(ax, ay, ax - s * 0.25f, ay - s * 0.5f, iconPaint)
+                canvas.drawLine(ax, ay, ax + s * 0.45f, ay - s * 0.25f, iconPaint)
             }
             ICON_HINT -> {
-                canvas.drawArc(RectF(icx - s * 0.75f, icy - s * 1.05f, icx + s * 0.75f, icy + s * 0.45f), 135f, 270f, false, iconPaint)
-                canvas.drawLine(icx - s * 0.53f, icy + s * 0.24f, icx - s * 0.35f, icy + s * 0.7f, iconPaint)
-                canvas.drawLine(icx + s * 0.53f, icy + s * 0.24f, icx + s * 0.35f, icy + s * 0.7f, iconPaint)
-                canvas.drawLine(icx - s * 0.35f, icy + s * 0.7f, icx + s * 0.35f, icy + s * 0.7f, iconPaint)
-                canvas.drawLine(icx - s * 0.22f, icy + s * 0.98f, icx + s * 0.22f, icy + s * 0.98f, iconPaint)
+                canvas.drawArc(RectF(cx - s * 0.62f, cy - s * 0.95f, cx + s * 0.62f, cy + s * 0.3f), 140f, 260f, false, iconPaint)
+                canvas.drawLine(cx - s * 0.42f, cy + s * 0.15f, cx - s * 0.3f, cy + s * 0.5f, iconPaint)
+                canvas.drawLine(cx + s * 0.42f, cy + s * 0.15f, cx + s * 0.3f, cy + s * 0.5f, iconPaint)
+                canvas.drawLine(cx - s * 0.3f, cy + s * 0.55f, cx + s * 0.3f, cy + s * 0.55f, iconPaint)
+                canvas.drawLine(cx - s * 0.2f, cy + s * 0.82f, cx + s * 0.2f, cy + s * 0.82f, iconPaint)
+                // rays
+                for (a in listOf(-150.0, -90.0, -30.0)) {
+                    val rr = Math.toRadians(a)
+                    canvas.drawLine(cx + (s * 1.0f * cos(rr)).toFloat(), cy - s * 0.32f + (s * 1.0f * sin(rr)).toFloat(),
+                        cx + (s * 1.25f * cos(rr)).toFloat(), cy - s * 0.32f + (s * 1.25f * sin(rr)).toFloat(), iconPaint)
+                }
             }
         }
-        textPaint.typeface = boldText
-        textPaint.textSize = r.height() * 0.22f
-        textPaint.color = Color.argb(alpha, 255, 255, 255)
-        canvas.drawText(b.label, icx, r.bottom - r.height() * 0.1f, textPaint)
-        iconPaint.alpha = 255
     }
 
     private fun drawPill(canvas: Canvas, b: Button) {
         val r = b.rect
-        btnPaint.color = if (pressedButton === b) 0xFFFFE08A.toInt() else 0xFFFFC83D.toInt()
+        btnPaint.shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, Palette.GOLD_LIGHT, Palette.GOLD, Shader.TileMode.CLAMP)
+        if (pressedButton === b) btnPaint.alpha = 200
         canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, btnPaint)
+        btnPaint.shader = null
+        btnPaint.alpha = 255
         textPaint.typeface = boldText
-        textPaint.textSize = 15 * dp
-        textPaint.color = 0xFF1D1A10.toInt()
-        canvas.drawText(b.label, r.centerX(), r.centerY() + 5 * dp, textPaint)
+        textPaint.textSize = 13 * dp
+        textPaint.letterSpacing = 0.18f
+        textPaint.color = 0xFF2A2010.toInt()
+        canvas.drawText(b.label.uppercase(), r.centerX(), r.centerY() + 4.5f * dp, textPaint)
+        textPaint.letterSpacing = 0f
     }
 
     /** Returns true while the card still animates. */
@@ -895,7 +951,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val r = renderer.radius
         val rect = RectF(min(first.x, last.x), min(first.y, last.y), max(first.x, last.x) + cw, max(first.y, last.y) + ch)
         canvas.drawRoundRect(rect, r, r, selFill)
-        selStroke.strokeWidth = cw * 0.035f
+        selStroke.strokeWidth = cw * 0.03f
         canvas.drawRoundRect(rect, r, r, selStroke)
     }
 
@@ -982,10 +1038,13 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             if (t < 0) continue
             if (t > 900) { it.remove(); continue }
             val p = t / 900f
-            textPaint.typeface = boldText
-            textPaint.textSize = cw * 0.28f
-            textPaint.color = Color.argb((255 * (1 - p * p)).toInt(), 255, 220, 90)
+            textPaint.typeface = serifBold
+            textPaint.textSize = cw * 0.3f
+            val a = (255 * (1 - p * p)).toInt()
+            textPaint.setShadowLayer(4 * dp, 0f, dp, Color.argb(a, 0, 0, 0))
+            textPaint.color = withAlpha(Palette.GOLD_LIGHT, a)
             canvas.drawText(f.text, f.x, f.y - p * ch * 0.5f, textPaint)
+            textPaint.clearShadowLayer()
         }
         return true
     }
@@ -1000,10 +1059,15 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val tw = textPaint.measureText(text)
         val cx = area.centerX()
         val cy = area.bottom - 30 * dp - (1 - a) * 10 * dp
-        fxPaint.color = Color.argb((210 * a).toInt(), 20, 20, 24)
+        fxPaint.color = Color.argb((225 * a).toInt(), 10, 24, 20)
         val pad = 16 * dp
         canvas.drawRoundRect(cx - tw / 2 - pad, cy - 22 * dp, cx + tw / 2 + pad, cy + 12 * dp, 17 * dp, 17 * dp, fxPaint)
-        textPaint.color = Color.argb((255 * a).toInt(), 255, 255, 255)
+        dividerPaint.style = Paint.Style.STROKE
+        dividerPaint.strokeWidth = dp
+        dividerPaint.color = withAlpha(Palette.GOLD, (160 * a).toInt())
+        canvas.drawRoundRect(cx - tw / 2 - pad, cy - 22 * dp, cx + tw / 2 + pad, cy + 12 * dp, 17 * dp, 17 * dp, dividerPaint)
+        dividerPaint.style = Paint.Style.FILL
+        textPaint.color = withAlpha(Palette.IVORY, (255 * a).toInt())
         canvas.drawText(text, cx, cy, textPaint)
         return true
     }
@@ -1226,6 +1290,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         }
     }
 }
+
+internal fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 
 private fun easeOutCubic(t: Float): Float {
     val u = 1f - t.coerceIn(0f, 1f)
