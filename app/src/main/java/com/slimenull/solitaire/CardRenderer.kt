@@ -127,6 +127,8 @@ val BACKS = listOf(
 
 private val RANK_LABELS = arrayOf("", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 
+fun rankLabel(rank: Int) = RANK_LABELS[rank]
+
 /** Pip layout for 2..10 in a normalized grid (x 0..1, y 0..1). */
 private val PIPS: Map<Int, List<Pair<Float, Float>>> = mapOf(
     2 to listOf(0.5f to 0f, 0.5f to 1f),

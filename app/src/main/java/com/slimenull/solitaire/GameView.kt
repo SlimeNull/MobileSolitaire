@@ -101,6 +101,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = withAlpha(Palette.GOLD, 80) }
     private val slotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(40, 0, 0, 0) }
     private val vignettePaint = Paint()
+    private val indexBg = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val indexPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD) }
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -142,6 +144,8 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         var fromX = 0f; var fromY = 0f; var toX = 0f; var toY = 0f
         var start = 0L; var dur = 0L
         var z = 0; var prevZ = 0
+        /** Height of the uncovered top strip when another card overlaps this one, 0 if fully visible. */
+        var strip = 0f
         var targetUp = false; var faceFrom = false
         var flipStart = 0L; var flipping = false
         var shakeStart = 0L
@@ -246,17 +250,17 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
     private fun computeLayout() {
         if (width == 0 || height == 0) return
         val margin = 6 * dp
-        barHeight = 56 * dp
+        barHeight = 40 * dp
         val l = safe.left + margin
         val r = width - safe.right - margin
-        val top = safe.top + 4 * dp
-        val bs = 40 * dp
-        val bcy = top + barHeight / 2 - 3 * dp
+        val top = safe.top + 2 * dp
+        val bs = 32 * dp
+        val bcy = top + barHeight / 2 - 1 * dp
         btnHome.rect.set(l + 4 * dp, bcy - bs / 2, l + 4 * dp + bs, bcy + bs / 2)
         btnMenu.rect.set(r - bs - 4 * dp, bcy - bs / 2, r - 4 * dp, bcy + bs / 2)
         btnUndo.rect.set(btnMenu.rect.left - bs - 10 * dp, bcy - bs / 2, btnMenu.rect.left - 10 * dp, bcy + bs / 2)
         btnHint.rect.set(btnUndo.rect.left - bs - 10 * dp, bcy - bs / 2, btnUndo.rect.left - 10 * dp, bcy + bs / 2)
-        area.set(l, top + barHeight + 2 * dp, r, height - safe.bottom - margin)
+        area.set(l, top + barHeight + 1 * dp, r, height - safe.bottom - margin)
         val aw = 170 * dp; val ah = 42 * dp
         btnAuto.rect.set(area.centerX() - aw / 2, area.bottom - ah - 8 * dp, area.centerX() + aw / 2, area.bottom - 8 * dp)
         val g = game ?: return
@@ -279,7 +283,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val lay = layout ?: return
         val now = SystemClock.uptimeMillis()
         val n = g.cardCount
-        val tx = FloatArray(n); val ty = FloatArray(n); val tz = IntArray(n)
+        val tx = FloatArray(n); val ty = FloatArray(n); val tz = IntArray(n); val tstrip = FloatArray(n)
         for (p in g.piles) {
             val geo = lay.geoms[p.id]
             var d = 0f; var u = 0f
@@ -290,7 +294,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 val avail = geo.limitBottom - geo.y - ch
                 if (downGaps * d + upGaps * u > avail) {
                     d = ch * 0.065f
-                    if (downGaps * d + upGaps * u > avail && upGaps > 0) u = max(ch * 0.09f, (avail - downGaps * d) / upGaps)
+                    if (downGaps * d + upGaps * u > avail && upGaps > 0) u = max(ch * 0.1f, (avail - downGaps * d) / upGaps)
                     if (downGaps * d + upGaps * u > avail && downGaps > 0) d = max(ch * 0.03f, (avail - upGaps * u) / downGaps)
                 }
             }
@@ -300,10 +304,15 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
                 tz[id] = p.id * 200 + j
                 when (geo.fan) {
                     Fan.STACK -> { tx[id] = geo.x; ty[id] = geo.y }
-                    Fan.DOWN -> { tx[id] = geo.x; ty[id] = y; y += if (g.faceUp[id]) u else d }
+                    Fan.DOWN -> {
+                        tx[id] = geo.x; ty[id] = y
+                        if (j < p.lastIndex && g.faceUp[id]) tstrip[id] = u
+                        y += if (g.faceUp[id]) u else d
+                    }
                     Fan.WASTE -> {
                         val k = max(0, j - (p.size - geo.visible))
                         tx[id] = geo.x + k * geo.dx; ty[id] = geo.y + k * geo.dy
+                        if (j < p.lastIndex && j >= p.size - geo.visible && geo.dy > 0) tstrip[id] = geo.dy
                     }
                     Fan.ROW -> { val k = j / geo.group; tx[id] = geo.x + k * geo.dx; ty[id] = geo.y + k * geo.dy }
                 }
@@ -312,6 +321,7 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         for (s in sprites) {
             val id = s.id
             val up = g.faceUp[id]
+            s.strip = tstrip[id]
             if (instant) {
                 s.x = tx[id]; s.y = ty[id]; s.pin(); s.z = tz[id]; s.prevZ = tz[id]
                 s.targetUp = up; s.faceFrom = up; s.flipping = false; s.dragging = false
@@ -789,18 +799,18 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         val tx = btnHome.rect.right + 14 * dp
         // Title: gold suit glyph + serif name, small-caps subtitle underneath
         fxPaint.color = Palette.GOLD
-        Suits.draw(canvas, SPADES, tx + 8 * dp, cy - 6 * dp, 15 * dp, fxPaint)
+        Suits.draw(canvas, SPADES, tx + 6 * dp, cy - 5 * dp, 11 * dp, fxPaint)
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = serifBold
-        textPaint.textSize = 19 * dp
+        textPaint.textSize = 15 * dp
         textPaint.letterSpacing = 0.04f
         textPaint.color = Palette.IVORY
-        canvas.drawText(title, tx + 22 * dp, cy + 1 * dp, textPaint)
+        canvas.drawText(title, tx + 16 * dp, cy, textPaint)
         textPaint.typeface = boldText
-        textPaint.textSize = 9.5f * dp
+        textPaint.textSize = 7.5f * dp
         textPaint.letterSpacing = 0.22f
         textPaint.color = Palette.GOLD
-        canvas.drawText(subtitle.uppercase(), tx + 1 * dp, cy + 16 * dp, textPaint)
+        canvas.drawText(subtitle.uppercase(), tx + 1 * dp, cy + 12 * dp, textPaint)
         textPaint.letterSpacing = 0f
         textPaint.textAlign = Paint.Align.CENTER
         if (!showHud) return
@@ -810,24 +820,24 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
         items.add(context.getString(R.string.score) to g.score.toString())
         items.add(context.getString(R.string.moves) to g.moves.toString())
         extraStats(g).forEach { (res, v) -> items.add(context.getString(res) to v) }
-        val left = tx + 190 * dp
+        val left = tx + 160 * dp
         val right = btnHint.rect.left - 16 * dp
-        val colW = min(84 * dp, (right - left) / items.size)
+        val colW = min(70 * dp, (right - left) / items.size)
         var x = (left + right) / 2 - colW * (items.size - 1) / 2f
         dividerPaint.color = withAlpha(Palette.GOLD, 55)
         dividerPaint.strokeWidth = dp
         items.forEachIndexed { i, (label, value) ->
-            if (i > 0) canvas.drawLine(x - colW / 2, cy - 14 * dp, x - colW / 2, cy + 14 * dp, dividerPaint)
+            if (i > 0) canvas.drawLine(x - colW / 2, cy - 11 * dp, x - colW / 2, cy + 11 * dp, dividerPaint)
             textPaint.typeface = boldText
-            textPaint.textSize = 9 * dp
+            textPaint.textSize = 7.5f * dp
             textPaint.letterSpacing = 0.2f
             textPaint.color = withAlpha(Palette.GOLD, 210)
-            canvas.drawText(label.uppercase(), x, cy - 5 * dp, textPaint)
+            canvas.drawText(label.uppercase(), x, cy - 4 * dp, textPaint)
             textPaint.letterSpacing = 0f
             textPaint.typeface = serifBold
-            textPaint.textSize = 18 * dp
+            textPaint.textSize = 14 * dp
             textPaint.color = Palette.IVORY
-            canvas.drawText(value, x, cy + 15 * dp, textPaint)
+            canvas.drawText(value, x, cy + 11 * dp, textPaint)
             x += colW
         }
     }
@@ -939,8 +949,36 @@ class GameView(context: Context, private val sound: SoundManager) : View(context
             canvas.restore()
         } else {
             canvas.drawBitmap(bmp, x, y, cardPaint)
+            if (face && !s.dragging) drawCompactIndex(canvas, g.card(s.id), x, y, s.strip)
         }
         return animating
+    }
+
+    /**
+     * When a covered card shows less than its normal corner index, repaint the visible strip with a smaller
+     * rank and suit sized to fit, so the value stays readable in tight columns.
+     */
+    private fun drawCompactIndex(canvas: Canvas, card: com.slimenull.solitaire.game.Card, x: Float, y: Float, strip: Float) {
+        if (strip <= 0f || strip >= ch * 0.27f) return
+        val inset = max(1f, cw * 0.012f)
+        val r = renderer.radius
+        canvas.save()
+        canvas.clipRect(x + inset, y + inset, x + cw - inset, y + strip)
+        indexBg.shader = android.graphics.LinearGradient(0f, y, 0f, y + ch, Palette.CARD_FACE, Palette.CARD_FACE_SHADE, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, r - inset, r - inset, indexBg)
+        canvas.restore()
+        val pad = strip * 0.13f
+        val ts = min(cw * 0.36f, (strip - pad * 2) / 0.72f)
+        val color = if (card.isRed) Palette.RED else Palette.INK
+        val label = rankLabel(card.rank)
+        indexPaint.color = color
+        indexPaint.textSize = ts
+        indexPaint.textScaleX = if (label.length > 1) 0.8f else 1f
+        val base = y + pad + ts * 0.72f
+        canvas.drawText(label, x + cw * 0.08f, base, indexPaint)
+        fxPaint.color = color
+        val size = ts * 0.66f
+        Suits.draw(canvas, card.suit, x + cw - cw * 0.1f - size / 2, base - ts * 0.36f, size, fxPaint)
     }
 
     private fun drawSelection(canvas: Canvas, g: CardGame) {
